@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moon Sweepers 1.1.2 Field Notes</title>
+<meta name="description" content="Unofficial field notes for Moon Sweepers 1.1.2: the production chain, verified numbers, belt marks, modes, prices by difficulty and what each patch changed.">
+<style>
+:root {
+  --paper: #f3efe6; --card: #fbf9f4; --ink: #1c1b19; --muted: #6a665e;
+  --line: #d9d3c5; --accent: #d9601a; --accent-ink: #fff;
+  --official: #1d6b4f; --data: #2b5ea8; --text: #7a4fa3; --computed: #8a6a12;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131416; --card: #1b1d20; --ink: #ece8df; --muted: #9c978c;
+    --line: #2e3136; --accent: #f0803c; --accent-ink: #1a1206;
+    --official: #5fc79f; --data: #7fb0f5; --text: #c29be8; --computed: #e0bd55;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); }
+a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+header.top { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--paper); z-index: 5; }
+header.top .wrap { display: flex; align-items: center; gap: 16px; height: 52px; }
+.brand { font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.brand b { color: var(--accent); }
+nav { display: flex; gap: 14px; overflow-x: auto; font-size: 14px; color: var(--muted); margin-left: auto; }
+nav a { text-decoration: none; white-space: nowrap; }
+nav a:hover { color: var(--ink); }
+
+.hero { padding: 56px 0 36px; }
+.eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.02; margin: 14px 0 14px; letter-spacing: -.02em; }
+.lede { max-width: 62ch; color: var(--muted); font-size: 18px; margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 32px; }
+.stat { background: var(--card); padding: 18px 16px; }
+.stat .v { font: 700 30px/1 var(--mono); }
+.stat .l { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+section { padding: 40px 0; border-top: 1px solid var(--line); }
+h2 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.01em; }
+.sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
+h3 { font-size: 15px; margin: 0 0 10px; }
+
+.tag { display: inline-block; font: 600 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 6px; border: 1px solid currentColor; border-radius: 3px; vertical-align: middle; }
+.tag.official { color: var(--official); } .tag.data { color: var(--data); }
+.tag.text { color: var(--text); } .tag.computed { color: var(--computed); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 22px; }
+.legend span { display: inline-flex; gap: 8px; align-items: center; }
+
+/* production chain */
+.chain { display: grid; gap: 10px; }
+.step { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 10px; }
+.io, .mach { background: var(--card); border: 1px solid var(--line); padding: 12px 14px; }
+.io { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font: 600 13px/1 var(--mono); padding: 6px 8px; border-radius: 3px; background: var(--paper); border: 1px solid var(--line); }
+.chip.made { border-color: var(--accent); color: var(--accent); }
+.mach { min-width: 210px; text-align: center; border-color: var(--ink); }
+.mach .n { font-weight: 700; }
+.mach .note { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.plus { color: var(--muted); }
+
+/* tables */
+.grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px 28px; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+td, th { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+td.num { font-family: var(--mono); }
+td:last-child, th:last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+
+/* calculators */
+.calcs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+.calc { background: var(--card); border: 1px solid var(--line); padding: 18px; }
+.calc label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.calc input { width: 100%; font: 600 20px var(--mono); padding: 10px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; }
+.calc input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.out { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 14px; }
+.out div { background: var(--card); padding: 12px; }
+.out .k { font-size: 12px; color: var(--muted); }
+.out .v { font: 700 19px/1.2 var(--mono); margin-top: 4px; overflow-wrap: anywhere; }
+.fine { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+
+/* ladder */
+.ladder { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.rung { background: var(--card); padding: 14px; }
+.rung .mk { font: 700 13px/1 var(--mono); color: var(--accent); }
+.rung p { margin: 8px 0 0; font-size: 14px; }
+
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); padding: 16px; }
+.card p { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+
+/* patches */
+details { border: 1px solid var(--line); background: var(--card); margin-bottom: 10px; }
+summary { cursor: pointer; padding: 14px 16px; display: flex; gap: 14px; align-items: baseline; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary .ver { font: 700 18px/1 var(--mono); min-width: 58px; }
+summary .date { font: 12px var(--mono); color: var(--muted); margin-left: auto; }
+details[open] summary { border-bottom: 1px solid var(--line); }
+.pbody { padding: 6px 16px 14px; }
+.pbody ul { margin: 0 0 6px; padding-left: 18px; }
+.pbody li { margin: 4px 0; font-size: 14.5px; }
+
+ul.plain { margin: 0; padding-left: 18px; }
+ul.plain li { margin: 6px 0; }
+footer { border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 13.5px; }
+footer p { margin: 0 0 8px; max-width: 80ch; }
+
+@media (max-width: 760px) {
+  .stats, .ladder, .cards { grid-template-columns: repeat(2, 1fr); }
+  .grid2, .calcs { grid-template-columns: 1fr; }
+  .step { grid-template-columns: 1fr; }
+  .mach { min-width: 0; }
+  .hero { padding-top: 36px; }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">MOON SWEEPERS <b>1.1.2</b> FIELD NOTES</div>
+  <nav>
+    <a href="#chain">Chain</a><a href="#numbers">Numbers</a><a href="#calc">Calculators</a>
+    <a href="#belts">Belts</a><a href="#vehicles">Vehicles</a><a href="#modes">Modes</a>
+    <a href="#patches">Patches</a><a href="#sources">Sources</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <div class="hero">
+    <div class="eyebrow" id="stamp"></div>
+    <h1>What the Moon runs on<br>after Update 1.1.</h1>
+    <p class="lede">Factories, research, eight belt marks and three difficulties arrived in December. These notes collect what is known for sure in 1.1.2, and say where each number comes from.</p>
+    <div class="stats" id="stats"></div>
+    <div class="legend">
+      <span><i class="tag official">Official</i> Steam patch notes</span>
+      <span><i class="tag data">Game data</i> constant read from the 1.1.2 files</span>
+      <span><i class="tag text">Game text</i> in-game description</span>
+      <span><i class="tag computed">Computed</i> arithmetic on the above</span>
+    </div>
+  </div>
+
+  <section id="chain">
+    <h2>The production chain</h2>
+    <p class="sub">Six products come out of five machines. The crusher has two recipes and is switched at the machine.</p>
+    <div class="chain" id="chainList"></div>
+  </section>
+
+  <section id="numbers">
+    <h2>Numbers you can build on</h2>
+    <p class="sub">Capacities, ranges and rates for 1.1.2. Nothing here is estimated.</p>
+    <div class="grid2" id="numberTables"></div>
+  </section>
+
+  <section id="calc">
+    <h2>Calculators</h2>
+    <p class="sub">Two small ones, built only on confirmed rules.</p>
+    <div class="calcs">
+      <div class="calc">
+        <h3>Price by difficulty <i class="tag official">Official</i></h3>
+        <label for="base">Relaxed price of anything, in $</label>
+        <input id="base" type="number" min="0" step="1" value="1000" inputmode="decimal">
+        <div class="out" id="priceOut"></div>
+        <p class="fine">Since 1.1.1, Relaxed is the base price, Standard doubles it and Challenging quadruples it. That applies to upgrades, vehicles, buildings and belt metres.</p>
+      </div>
+      <div class="calc">
+        <h3>Stone press feed <i class="tag computed">Computed</i></h3>
+        <label for="stone">Moon stone you want, in kg/min</label>
+        <input id="stone" type="number" min="0" step="10" value="100" inputmode="decimal">
+        <div class="out" id="stoneOut"></div>
+        <p class="fine">One block is 2 kg and takes 1 kg of dust and 1 kg of sand, so a press line eats equal weights of both.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="belts">
+    <h2>Belt marks</h2>
+    <p class="sub">In Grind, each belt mark arrives with a research step. In Normal the whole catalogue is open from day one.</p>
+    <div class="ladder" id="ladder"></div>
+    <p class="fine">Only Mk 8 has a stated capacity: 480 capsules a minute. <i class="tag text">Game text</i></p>
+  </section>
+
+  <section id="vehicles">
+    <h2>Vehicles</h2>
+    <p class="sub">Sweep width and what each one holds. <i class="tag text">Game text</i></p>
+    <div class="scroll"><table id="vehicleTable"></table></div>
+  </section>
+
+  <section id="modes">
+    <h2>Modes and difficulty</h2>
+    <p class="sub">The mode decides how you unlock things. The difficulty decides what they cost.</p>
+    <div class="cards" id="modeCards"></div>
+  </section>
+
+  <section id="patches">
+    <h2>What each patch changed</h2>
+    <p class="sub">The parts that matter for building and automation, summarised from the studio's Steam notes. <i class="tag official">Official</i></p>
+    <div id="patchList"></div>
+  </section>
+
+  <section id="sources">
+    <h2>Sources and gaps</h2>
+    <div class="grid2">
+      <div>
+        <h3>Where the numbers come from</h3>
+        <ul class="plain">
+          <li><b>Steam patch notes</b> from DragDrop Games, 1.0.6 to 1.1.2.</li>
+          <li><b>The game's own files</b>, version 1.1.2. Constants and description text are read with the script in <code>tools/</code>, so they can be re-read after every patch.</li>
+          <li>The reader was checked against values the studio has published: catcher capacity, the 80% rule, the 100 m group and the 90,000 capsule cap all match.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Still unknown</h3>
+        <ul class="plain" id="unknowns"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <p>Unofficial fan notes. Not affiliated with, endorsed by or sponsored by DragDrop Games. Moon Sweepers belongs to its owners. No game art is used here.</p>
+  <p id="footStamp"></p>
+</div></footer>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  var D = window.MS_DATA, $ = function (id) { return document.getElementById(id); };
+  var TAG = { official: "Official", data: "Game data", text: "Game text", computed: "Computed" };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function tag(src) { return '<i class="tag ' + src + '">' + TAG[src] + "</i>"; }
+  function fmt(n) { return (Math.round(n * 100) / 100).toLocaleString("en-US"); }
+
+  $("stamp").textContent = "Game " + D.meta.gameVersion + " · Steam build " + D.meta.steamBuild + " · checked " + D.meta.checked;
+  $("footStamp").textContent = "Data for game version " + D.meta.gameVersion + " (Steam build " + D.meta.steamBuild + ", released " + D.meta.patchDate + "), checked " + D.meta.checked + ".";
+
+  $("stats").innerHTML = D.headline.map(function (h) {
+    return '<div class="stat"><div class="v">' + esc(h.value) + '</div><div class="l">' + esc(h.label) + "</div></div>";
+  }).join("");
+
+  $("chainList").innerHTML = D.chain.map(function (c) {
+    var ins = c.inputs.map(function (i) { return '<span class="chip">' + esc(i) + "</span>"; }).join('<span class="plus">+</span>');
+    return '<div class="step"><div class="io">' + ins + '</div><div class="mach"><div class="n">' + esc(c.machine) + " " + tag(c.src) +
+      '</div>' + (c.note ? '<div class="note">' + esc(c.note) + "</div>" : "") +
+      '</div><div class="io"><span class="chip made">' + esc(c.output) + "</span></div></div>";
+  }).join("");
+
+  $("numberTables").innerHTML = D.numbers.map(function (g) {
+    return "<div><h3>" + esc(g.group) + '</h3><div class="scroll"><table>' + g.rows.map(function (r) {
+      return "<tr><td>" + esc(r[0]) + '</td><td class="num">' + esc(r[1]) + "</td><td>" + tag(r[2]) + "</td></tr>";
+    }).join("") + "</table></div></div>";
+  }).join("");
+
+  $("ladder").innerHTML = D.beltLadder.map(function (b) {
+    return '<div class="rung"><div class="mk">MK ' + b.mk + "</div><p>" + esc(b.comesWith) + "</p></div>";
+  }).join("");
+
+  $("vehicleTable").innerHTML = "<tr><th>Vehicle</th><th>Sweep</th><th>Holds</th><th>Notes</th></tr>" + D.vehicles.map(function (v) {
+    return "<tr><td><b>" + esc(v.name) + '</b></td><td class="num">' + esc(v.sweep) + '</td><td class="num">' + esc(v.hold) + '</td><td style="text-align:left;white-space:normal">' + esc(v.note) + "</td></tr>";
+  }).join("");
+
+  $("modeCards").innerHTML = D.modes.map(function (m) {
+    return '<div class="card"><h3>' + esc(m.name) + "</h3><p>" + esc(m.text) + "</p>" + tag(m.src) + "</div>";
+  }).join("");
+
+  $("patchList").innerHTML = D.patches.map(function (p, i) {
+    return "<details" + (i === 0 ? " open" : "") + '><summary><span class="ver">' + esc(p.version) + "</span><span>" + esc(p.title) +
+      '</span><span class="date">' + esc(p.date) + '</span></summary><div class="pbody">' + p.groups.map(function (g) {
+        return "<h3 style='margin-top:12px'>" + esc(g[0]) + "</h3><ul>" + g[1].map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + "</ul>";
+      }).join("") + "</div></details>";
+  }).join("");
+
+  $("unknowns").innerHTML = D.unknowns.map(function (u) { return "<li>" + esc(u) + "</li>"; }).join("");
+
+  function cell(k, v) { return '<div><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + "</div></div>"; }
+  function price() {
+    var b = Math.max(0, parseFloat($("base").value) || 0);
+    $("priceOut").innerHTML = D.difficulty.map(function (d) { return cell(d.name + " ×" + d.multiplier, "$" + fmt(b * d.multiplier)); }).join("");
+  }
+  function stone() {
+    var s = Math.max(0, parseFloat($("stone").value) || 0);
+    $("stoneOut").innerHTML = cell("Dust in", fmt(s / 2) + " kg/min") + cell("Sand in", fmt(s / 2) + " kg/min") + cell("Blocks out", fmt(s / 2) + " /min");
+  }
+  $("base").addEventListener("input", price); $("stone").addEventListener("input", stone);
+  price(); stone();
+})();
+</script>
+</body>
+</html>
