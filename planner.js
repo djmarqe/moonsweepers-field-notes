@@ -85,6 +85,22 @@
     return { nodes, edges };
   }
 
+  // Preset: one full belt of dust in, one full belt of glass panels out, using only even splits.
+  // Half the dust feeds a chamber bank whose sand goes straight to the furnaces. The other half is
+  // split again: a quarter becomes sand for the presses, a quarter goes to the presses as dust.
+  function panelLine(belt) {
+    const N = (id, kind, x, y) => ({ id, kind, x, y }), E = (a, ap, b, bp) => ({ a, ap, b, bp });
+    return {
+      nodes: [N("pk1", "dust", 36, 36), N("pk2", "dust", 36, 176), N("pk3", "dust", 36, 316), N("pm", "merge3", 290, 180),
+        N("pa", "split2", 500, 180), N("pb", "split2", 710, 300), N("ca", "sand", 930, 36), N("cb", "sand", 930, 220),
+        N("pr", "stone", 1210, 330), N("fu", "glass", 1500, 150), N("fo", "panels", 1780, 150),
+        Object.assign(N("out", "sink", 2060, 150), { want: belt })],
+      edges: [E("pk1", 0, "pm", 0), E("pk2", 0, "pm", 1), E("pk3", 0, "pm", 2), E("pm", 0, "pa", 0),
+        E("pa", 0, "ca", 0), E("pa", 1, "pb", 0), E("pb", 0, "cb", 0), E("pb", 1, "pr", 1), E("cb", 0, "pr", 0),
+        E("ca", 0, "fu", 0), E("pr", 0, "fu", 1), E("fu", 0, "fo", 0), E("fo", 0, "out", 0)]
+    };
+  }
+
   if (typeof document === "undefined") {
     const assert = require("assert");
     global.window = {};
@@ -108,6 +124,10 @@
     assert.deepStrictEqual(plan(nodes, edges.concat([{ a: "m", ap: 0, b: "sp", bp: 0 }]), R).looped.sort(), ["a", "b", "k", "m", "sp"]);
     assert.strictEqual(count(60, perMachine({ outKg: 2, seconds: 4 })), 2); // exactly 2, not 3
     assert.strictEqual(count(480, perMachine(R.dust)), 3);
+    const line = panelLine(480), L = plan(line.nodes, line.edges, R), kg = i => Object.values(L.flow[i])[0];
+    assert.deepStrictEqual([L.rate.pk1, L.rate.ca, L.rate.cb, L.rate.pr, L.rate.fu, L.rate.fo], [160, 240, 120, 240, 480, 480]);
+    assert.deepStrictEqual([kg(3), kg(4), kg(5), kg(6), kg(7)], [480, 240, 240, 120, 120]); // both splitters split evenly
+    assert.deepStrictEqual([L.missing, L.looped], [{}, []]);
     console.log("planner self-check passed");
     return;
   }
@@ -432,6 +452,12 @@
   $("plTarget").addEventListener("change", e => { if (!state.custom) checkpoint(); state.target = e.target.value; retarget(); });
   $("plRate").addEventListener("input", e => { if (!state.custom) checkpoint("rate"); state.rate = pos(e.target.value, 100); retarget(); });
   $("plBuild").addEventListener("click", () => { checkpoint(); rebuild(); }); // no confirm: Undo brings the old layout back
+  $("plPreset").addEventListener("click", () => {
+    checkpoint();
+    Object.assign(state, panelLine(state.belt), { custom: true }); // custom, so changing Product won't replace it
+    sel = {};
+    save(); mount(); fit();
+  });
   $("plDelete").addEventListener("click", removeSelected);
   $("plUndo").addEventListener("click", () => step(past, future));
   $("plRedo").addEventListener("click", () => step(future, past));
