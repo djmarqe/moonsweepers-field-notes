@@ -66,7 +66,8 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .pl-bar button:hover { border-color: var(--ink); }
 .pl-bar :focus-visible, .pl-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pl-canvas { margin-top: 10px; height: 520px; overflow: auto; resize: vertical; border: 1px solid var(--line); background: var(--card) radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 18px 18px; background-attachment: local; }
-.pl-grid { position: relative; }
+.pl-sizer { overflow: hidden; }
+.pl-grid { position: relative; transform-origin: 0 0; }
 #plEdges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .pl-line { fill: none; stroke-width: 2.5; stroke-linecap: round; }
 .pl-line.sel { stroke-width: 5; }
@@ -93,6 +94,10 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .pl-tray button { font: 600 12.5px var(--sans); padding: 6px 9px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--ink)); border-radius: 3px; cursor: grab; }
 .pl-tray button:hover { border-color: var(--ink); border-left-color: var(--c, var(--ink)); }
 .pl-bar button:disabled { opacity: .45; cursor: default; }
+.pl-tools { margin-top: 10px; gap: 6px; }
+.pl-tools button { padding: 6px 10px; font-size: 13px; }
+.pl-gap { flex: 1; }
+#plZoom { min-width: 58px; font-family: var(--mono); }
 .pl-unit { font: 12px var(--mono); color: var(--muted); margin: 8px 0 0; }
 #plChecks { margin: 14px 0 0; padding-left: 18px; font-size: 14.5px; }
 #plChecks li { margin: 4px 0; }
@@ -205,12 +210,21 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
       <button id="plBuild" type="button">Build chain</button>
       <div><label for="plBelt">Belt, kg/min</label><input id="plBelt" type="number" min="0" step="10" inputmode="decimal"></div>
       <div><label for="plDiff">Difficulty</label><select id="plDiff"></select></div>
-      <button id="plDelete" type="button">Delete selected</button>
       <button id="plReset" type="button">Reset</button>
     </div>
     <div class="pl-tray" id="plTray" aria-label="Parts"></div>
-    <div class="pl-canvas" id="plCanvas"><div class="pl-grid" id="plGrid"></div></div>
-    <p class="pl-unit">Click a part above to add it, or drag it onto the canvas. Drag between the round ports to lay a belt. Click a part or a belt, then Delete. Flows are in kg/min and ×N is machines needed.</p>
+    <div class="pl-bar pl-tools">
+      <button id="plUndo" type="button" title="Ctrl+Z">Undo</button>
+      <button id="plRedo" type="button" title="Ctrl+Y">Redo</button>
+      <button id="plDelete" type="button">Delete selected</button>
+      <span class="pl-gap"></span>
+      <button id="plZoomOut" type="button" aria-label="Zoom out">&minus;</button>
+      <button id="plZoom" type="button" title="Back to 100%">100%</button>
+      <button id="plZoomIn" type="button" aria-label="Zoom in">+</button>
+      <button id="plFit" type="button" title="Zoom out until the whole layout shows">Fit</button>
+    </div>
+    <div class="pl-canvas" id="plCanvas"><div class="pl-sizer"><div class="pl-grid" id="plGrid"></div></div></div>
+    <p class="pl-unit">Click a part above to add it, or drag it onto the canvas. Drag between the round ports to lay a belt. Click a part or a belt, then Delete. Ctrl+Z undoes, Ctrl+Y redoes, and Ctrl+scroll zooms. Flows are in kg/min and ×N is machines needed.</p>
     <div class="out" id="plTotals"></div>
     <ul id="plChecks"></ul>
     <details class="pl-assume" open>

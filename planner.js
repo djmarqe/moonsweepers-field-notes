@@ -122,7 +122,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const find = id => state.nodes.find(n => n.id === id);
   const label = n => PARTS[n.kind] ? PARTS[n.kind].name : DEF[n.kind].machine + " (" + DEF[n.kind].out.toLowerCase() + ")";
-  let sel = {}, last = null, state = load();
+  let sel = {}, last = null, past = [], future = [], burst = null, state = load();
 
   function load() {
     let s = {};
@@ -134,7 +134,8 @@
       diff: D.difficulty[s.diff] ? s.diff : 0,
       ov: s.ov && typeof s.ov === "object" ? s.ov : {},
       seq: s.seq > 0 ? s.seq : 1,
-      custom: !!s.custom
+      custom: !!s.custom,
+      zoom: s.zoom >= 0.3 && s.zoom <= 2 ? s.zoom : 1
     };
     // saved layouts are untrusted input: keep only parts and belts that still make sense
     const kinds = {};
@@ -179,9 +180,16 @@
     }).join("");
     size(); paint();
   }
+  // room the layout needs, unzoomed, with a margin to drag into
+  const extent = () => [Math.max(0, ...state.nodes.map(n => n.x + NODEW)) + 60, Math.max(0, ...state.nodes.map(n => n.y)) + 200];
   function size() {
-    grid.style.width = Math.max(canvas.clientWidth, ...state.nodes.map(n => n.x + NODEW + 220)) + "px";
-    grid.style.height = Math.max(canvas.clientHeight, ...state.nodes.map(n => n.y + 240)) + "px";
+    const z = state.zoom, need = extent();
+    grid.style.transform = `scale(${z})`;
+    const w = Math.max(canvas.clientWidth / z, need[0]), h = Math.max(canvas.clientHeight / z, need[1]);
+    grid.style.width = w + "px"; grid.style.height = h + "px";
+    // a transform doesn't change layout size, so a wrapper carries the zoomed size for the scrollbars
+    grid.parentNode.style.width = w * z + "px"; grid.parentNode.style.height = h * z + "px";
+    $("plZoom").textContent = Math.round(z * 100) + "%";
   }
   const chip = (m, kg, io) => `<div class="pl-chip" style="--c:var(--m-${m})">${io ? `<i>${io}</i>` : ""}${esc(DEF[m].out)}<b>${fmt(kg)}</b></div>`;
 
@@ -244,6 +252,7 @@
     if (guessed) checks.push(guessed + " machine type(s) use an assumed 1:1 yield. Check them against the machine's panel in game.");
     $("plChecks").innerHTML = checks.length ? checks.map(c => "<li>" + esc(c) + "</li>").join("") : "<li>No warnings. The plan balances.</li>";
     $("plDelete").disabled = sel.node == null && sel.edge == null;
+    $("plUndo").disabled = !past.length; $("plRedo").disabled = !future.length;
 
     D.planner.recipes.forEach(d => {
       const row = document.querySelector(`#plTable tr[data-row="${d.id}"]`), per = perMachine(R[d.id]);
@@ -254,7 +263,7 @@
 
   function portXY(id, dir, p) {
     const r = grid.querySelector(`.pl-port.p-${dir}[data-n="${id}"][data-p="${p}"]`).getBoundingClientRect(), g = grid.getBoundingClientRect();
-    return [r.left + r.width / 2 - g.left, r.top + r.height / 2 - g.top];
+    return [(r.left + r.width / 2 - g.left) / state.zoom, (r.top + r.height / 2 - g.top) / state.zoom]; // screen px back to layout px
   }
   function curve(a, b) {
     const k = Math.max(Math.abs(b[0] - a[0]) / 2, 36);
@@ -270,22 +279,58 @@
     }).join("") + '<path id="plTemp" class="pl-line"/>';
   }
 
+  // ---- undo ----
+  const snap = () => JSON.stringify({ nodes: state.nodes, edges: state.edges, custom: state.custom, seq: state.seq }); // layout only: Product and Rate just say what Build chain makes
+  // Call before changing the layout. A run of edits with the same key (typing in one box) is one step.
+  function checkpoint(key, before) {
+    if (key && key === burst) return;
+    burst = key || null;
+    past.push(before || snap());
+    future = [];
+    if (past.length > 100) past.shift();
+  }
+  function step(from, to) {
+    if (!from.length) return;
+    to.push(snap());
+    burst = null;
+    Object.assign(state, JSON.parse(from.pop()));
+    sel = {};
+    save(); mount();
+  }
+
+  // ---- zoom ----
+  function zoomTo(z, cx, cy) { // keeps the point (cx, cy) of the view still; the middle by default
+    z = Math.min(2, Math.max(0.3, z));
+    if (cx == null) { cx = canvas.clientWidth / 2; cy = canvas.clientHeight / 2; }
+    const k = z / state.zoom, left = (canvas.scrollLeft + cx) * k - cx, top = (canvas.scrollTop + cy) * k - cy;
+    state.zoom = z;
+    save(); size();
+    canvas.scrollLeft = left; canvas.scrollTop = top;
+  }
+  function fit() {
+    const need = extent();
+    zoomTo(Math.min(1, canvas.clientWidth / need[0], canvas.clientHeight / need[1]) * 0.98);
+    canvas.scrollLeft = canvas.scrollTop = 0;
+  }
+
   // ---- editing ----
   function changed(remount) { state.custom = true; save(); remount ? mount() : paint(); }
   function add(kind, x, y) {
     if (!DEF[kind] && !PARTS[kind]) return;
     const n = { id: "n" + state.seq++, kind, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
     if (kind === "sink") n.want = 100;
+    checkpoint();
     state.nodes.push(n);
     sel = { node: n.id };
     changed(true);
   }
   function removeSelected() {
+    if (sel.node == null && sel.edge == null) return;
+    checkpoint();
     if (sel.node != null) {
       state.nodes = state.nodes.filter(n => n.id !== sel.node);
       state.edges = state.edges.filter(e => e.a !== sel.node && e.b !== sel.node);
-    } else if (sel.edge != null) state.edges.splice(sel.edge, 1);
-    else return;
+    } else state.edges.splice(sel.edge, 1);
     sel = {};
     changed(true);
   }
@@ -306,12 +351,13 @@
       const from = { n: port.dataset.n, p: +port.dataset.p, out: port.classList.contains("p-out") };
       const a = portXY(from.n, from.out ? "out" : "in", from.p);
       return drag(ev => {
-        const g = grid.getBoundingClientRect(), b = [ev.clientX - g.left, ev.clientY - g.top];
+        const g = grid.getBoundingClientRect(), b = [(ev.clientX - g.left) / state.zoom, (ev.clientY - g.top) / state.zoom];
         $("plTemp").setAttribute("d", from.out ? curve(a, b) : curve(b, a));
       }, ev => {
         const under = document.elementFromPoint(ev.clientX, ev.clientY), to = under && under.closest(".pl-port");
         if (!to || to.classList.contains("p-out") === from.out || to.dataset.n === from.n) return paint();
         const t = { n: to.dataset.n, p: +to.dataset.p }, o = from.out ? from : t, i = from.out ? t : from;
+        checkpoint();
         // a port holds one belt: a new belt replaces whatever was on either end
         state.edges = state.edges.filter(x => !(x.a === o.n && x.ap === o.p) && !(x.b === i.n && x.bp === i.p));
         state.edges.push({ a: o.n, ap: o.p, b: i.n, bp: i.p });
@@ -323,22 +369,25 @@
     paint();
     if (!node || e.target.closest("input")) return;
     e.preventDefault();
-    const n = find(node.dataset.id), dx = e.clientX - n.x, dy = e.clientY - n.y;
+    const n = find(node.dataset.id), z = state.zoom, dx = e.clientX / z - n.x, dy = e.clientY / z - n.y, before = snap();
     drag(ev => {
-      n.x = Math.max(0, Math.round((ev.clientX - dx) / 4) * 4); n.y = Math.max(0, Math.round((ev.clientY - dy) / 4) * 4);
+      n.x = Math.max(0, Math.round((ev.clientX / z - dx) / 4) * 4); n.y = Math.max(0, Math.round((ev.clientY / z - dy) / 4) * 4);
       node.style.left = n.x + "px"; node.style.top = n.y + "px";
       drawEdges();
-    }, () => { size(); save(); drawEdges(); });
+    }, () => { if (snap() !== before) checkpoint(null, before); size(); save(); paint(); });
   });
   grid.addEventListener("input", e => {
     if (!e.target.dataset.want) return;
+    checkpoint("want:" + e.target.dataset.want);
     find(e.target.dataset.want).want = Math.max(0, parseFloat(e.target.value) || 0);
     changed(false);
   });
   document.addEventListener("keydown", e => {
-    if ((e.key === "Delete" || e.key === "Backspace") && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && (sel.node != null || sel.edge != null)) {
-      e.preventDefault(); removeSelected();
-    }
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; // boxes keep their own undo and delete
+    const cmd = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+    if (cmd && key === "z") { e.preventDefault(); e.shiftKey ? step(future, past) : step(past, future); }
+    else if (cmd && key === "y") { e.preventDefault(); step(future, past); }
+    else if ((key === "delete" || key === "backspace") && (sel.node != null || sel.edge != null)) { e.preventDefault(); removeSelected(); }
   });
 
   // parts tray: click to add in the middle of the view, or drag onto the canvas
@@ -348,15 +397,15 @@
     `<button type="button" draggable="true" data-kind="${r.id}" style="--c:var(--m-${r.id})">${esc(r.machine + (dup[r.machine] > 1 ? ": " + r.out.toLowerCase() : ""))}</button>`).join("") +
     Object.keys(PARTS).map(k => `<button type="button" draggable="true" data-kind="${k}">${esc(PARTS[k].name)}</button>`).join("");
   $("plTray").addEventListener("click", e => {
-    const k = e.target.dataset.kind, step = (state.seq % 6) * 18;
-    if (k) add(k, canvas.scrollLeft + canvas.clientWidth / 2 - NODEW / 2 + step, canvas.scrollTop + canvas.clientHeight / 2 - 50 + step);
+    const k = e.target.dataset.kind, nudge = (state.seq % 6) * 18; // nudge so parts added in a row don't stack exactly
+    if (k) add(k, (canvas.scrollLeft + canvas.clientWidth / 2) / state.zoom - NODEW / 2 + nudge, (canvas.scrollTop + canvas.clientHeight / 2) / state.zoom - 50 + nudge);
   });
   $("plTray").addEventListener("dragstart", e => { if (e.target.dataset.kind) e.dataTransfer.setData("text/plain", e.target.dataset.kind); });
   canvas.addEventListener("dragover", e => e.preventDefault());
   canvas.addEventListener("drop", e => {
     e.preventDefault();
     const g = grid.getBoundingClientRect();
-    add(e.dataTransfer.getData("text/plain"), e.clientX - g.left - NODEW / 2, e.clientY - g.top - 24);
+    add(e.dataTransfer.getData("text/plain"), (e.clientX - g.left) / state.zoom - NODEW / 2, (e.clientY - g.top) / state.zoom - 24);
   });
 
   // ---- settings and assumptions ----
@@ -380,10 +429,22 @@
   const retarget = () => { if (state.custom) save(); else rebuild(); };
 
   controls(); mount();
-  $("plTarget").addEventListener("change", e => { state.target = e.target.value; retarget(); });
-  $("plRate").addEventListener("input", e => { state.rate = pos(e.target.value, 100); retarget(); });
-  $("plBuild").addEventListener("click", () => { if (!state.custom || confirm("Replace your layout with a fresh chain for this product?")) rebuild(); });
+  $("plTarget").addEventListener("change", e => { if (!state.custom) checkpoint(); state.target = e.target.value; retarget(); });
+  $("plRate").addEventListener("input", e => { if (!state.custom) checkpoint("rate"); state.rate = pos(e.target.value, 100); retarget(); });
+  $("plBuild").addEventListener("click", () => { checkpoint(); rebuild(); }); // no confirm: Undo brings the old layout back
   $("plDelete").addEventListener("click", removeSelected);
+  $("plUndo").addEventListener("click", () => step(past, future));
+  $("plRedo").addEventListener("click", () => step(future, past));
+  $("plZoomIn").addEventListener("click", () => zoomTo(state.zoom * 1.2));
+  $("plZoomOut").addEventListener("click", () => zoomTo(state.zoom / 1.2));
+  $("plZoom").addEventListener("click", () => zoomTo(1));
+  $("plFit").addEventListener("click", fit);
+  canvas.addEventListener("wheel", e => { // Ctrl+scroll, which is also what a trackpad pinch sends
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    zoomTo(state.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
   $("plDiff").addEventListener("change", e => { state.diff = +e.target.value; save(); paint(); });
   $("plBelt").addEventListener("input", e => { state.belt = pos(e.target.value, D.planner.beltKgPerMin); save(); paint(); });
   $("plTable").addEventListener("input", e => {
@@ -396,7 +457,7 @@
   $("plReset").addEventListener("click", () => {
     if (!confirm("Clear your layout and every number you entered?")) return;
     try { localStorage.removeItem(KEY); } catch (e) {}
-    state = load(); sel = {}; controls(); mount();
+    state = load(); sel = {}; past = []; future = []; burst = null; controls(); mount();
   });
   addEventListener("resize", () => { size(); drawEdges(); });
 })();
