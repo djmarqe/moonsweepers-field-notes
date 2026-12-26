@@ -58,26 +58,41 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .tag.assumed { color: var(--muted); border-style: dashed; } .tag.yours { color: var(--accent); }
 
 /* planner */
-.pl-bar { display: grid; grid-template-columns: 2fr 1fr 1fr 1.3fr auto; gap: 12px; align-items: end; }
+.pl-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.pl-bar > div { flex: 1 1 130px; }
 .pl-bar label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .pl-bar input, .pl-bar select { width: 100%; font: 600 16px var(--mono); padding: 9px 10px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
 .pl-bar button { font: 600 14px var(--sans); padding: 10px 14px; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .pl-bar button:hover { border-color: var(--ink); }
 .pl-bar :focus-visible, .pl-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pl-canvas { margin-top: 16px; overflow-x: auto; border: 1px solid var(--line); background: var(--card) radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 18px 18px; }
-.pl-grid { position: relative; display: grid; grid-auto-columns: 184px; column-gap: 68px; row-gap: 30px; width: max-content; padding: 28px; align-items: center; }
+.pl-canvas { margin-top: 10px; height: 520px; overflow: auto; resize: vertical; border: 1px solid var(--line); background: var(--card) radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 18px 18px; background-attachment: local; }
+.pl-grid { position: relative; }
 #plEdges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-#plEdges path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.pl-line { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.pl-line.sel { stroke-width: 5; }
+.pl-line.over { stroke-dasharray: 7 6; }
+.pl-hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer; }
+#plTemp { stroke: var(--accent); stroke-dasharray: 4 5; }
 #plEdges text { font: 600 12px var(--mono); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 5px; }
-.pl-node { position: relative; background: var(--paper); border: 1px solid var(--ink); padding: 10px 12px; }
-.pl-end { border-style: dashed; }
-.pl-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 14.5px; }
+.pl-node { position: absolute; width: 184px; background: var(--paper); border: 1px solid var(--ink); padding: 9px 12px 10px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pl-node.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-split, .pl-merge { width: 140px; min-height: 76px; border-radius: 10px; }
+.pl-sink { border-style: dashed; }
+.pl-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 14.5px; }
+.pl-split .pl-head, .pl-merge .pl-head { font-size: 12.5px; }
 .pl-x { font: 700 15px var(--mono); color: var(--accent); }
-.pl-io { display: grid; grid-template-columns: 26px 1fr; row-gap: 4px; align-items: center; margin-top: 4px; }
-.pl-io i { font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-style: normal; }
-.pl-io .pl-chip { grid-column: 2; }
-.pl-chip { font-size: 12.5px; border-left: 4px solid var(--c); padding-left: 7px; display: flex; justify-content: space-between; gap: 8px; }
-.pl-chip b { font-family: var(--mono); }
+.pl-chip { display: flex; gap: 6px; align-items: baseline; margin-top: 5px; font-size: 12.5px; border-left: 4px solid var(--c); padding-left: 7px; }
+.pl-chip i { width: 22px; font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-style: normal; }
+.pl-chip b { margin-left: auto; font-family: var(--mono); }
+.pl-idle, .pl-want { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); }
+.pl-port { position: absolute; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); cursor: crosshair; touch-action: none; }
+.pl-port::after { content: ""; position: absolute; inset: -8px; }
+.pl-port.p-in { left: -8px; } .pl-port.p-out { right: -8px; }
+.pl-port:hover { background: var(--accent); border-color: var(--accent); }
+.pl-tray { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.pl-tray button { font: 600 12.5px var(--sans); padding: 6px 9px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--ink)); border-radius: 3px; cursor: grab; }
+.pl-tray button:hover { border-color: var(--ink); border-left-color: var(--c, var(--ink)); }
+.pl-bar button:disabled { opacity: .45; cursor: default; }
 .pl-unit { font: 12px var(--mono); color: var(--muted); margin: 8px 0 0; }
 #plChecks { margin: 14px 0 0; padding-left: 18px; font-size: 14.5px; }
 #plChecks li { margin: 4px 0; }
@@ -150,7 +165,6 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 @media (max-width: 760px) {
   .stats, .ladder, .cards { grid-template-columns: repeat(2, 1fr); }
   .grid2, .calcs { grid-template-columns: 1fr; }
-  .pl-bar { grid-template-columns: 1fr 1fr; }
   .out { grid-template-columns: repeat(2, 1fr); }
   .step { grid-template-columns: 1fr; }
   .mach { min-width: 0; }
@@ -184,16 +198,19 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 
   <section id="planner">
     <h2>Factory planner</h2>
-    <p class="sub">Pick a product and a rate. The planner works back through the chain to raw dust and shows what every stage has to handle. Machine counts appear once you enter a machine's cycle time from its panel in game.</p>
+    <p class="sub">Lay out a factory. Drop machines, splitters and mergers on the canvas, join them with belts, and set what each Collector station should receive. The planner works back to raw dust and shows what every part has to handle.</p>
     <div class="pl-bar">
       <div><label for="plTarget">Product</label><select id="plTarget"></select></div>
       <div><label for="plRate">Rate, kg/min</label><input id="plRate" type="number" min="0" step="10" inputmode="decimal"></div>
+      <button id="plBuild" type="button">Build chain</button>
       <div><label for="plBelt">Belt, kg/min</label><input id="plBelt" type="number" min="0" step="10" inputmode="decimal"></div>
       <div><label for="plDiff">Difficulty</label><select id="plDiff"></select></div>
+      <button id="plDelete" type="button">Delete selected</button>
       <button id="plReset" type="button">Reset</button>
     </div>
-    <div class="pl-canvas"><div class="pl-grid" id="plGrid"></div></div>
-    <p class="pl-unit">All flows in kg/min. ×N is machines needed. Belt defaults to Mk 8, the only mark with a known capacity.</p>
+    <div class="pl-tray" id="plTray" aria-label="Parts"></div>
+    <div class="pl-canvas" id="plCanvas"><div class="pl-grid" id="plGrid"></div></div>
+    <p class="pl-unit">Click a part above to add it, or drag it onto the canvas. Drag between the round ports to lay a belt. Click a part or a belt, then Delete. Flows are in kg/min and ×N is machines needed.</p>
     <div class="out" id="plTotals"></div>
     <ul id="plChecks"></ul>
     <details class="pl-assume" open>

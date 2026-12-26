@@ -1,201 +1,402 @@
-// Factory planner: works back from a target product to raw dust.
-// Run `node planner.js` for the solver's self-check.
+// Factory planner: drop machines, splitters and mergers on a canvas and join them
+// with belts. It works back from every Collector station to raw dust.
+// Run `node planner.js` for the self-check.
 (function () {
-  // Demand per product and flow per link, in kg/min, for `rate` of `target`.
-  // Linear, so shared inputs (sand feeds both press and furnace) just add up.
-  function solve(recipes, target, rate) {
-    var demand = {}, links = {};
-    (function need(id, r) {
-      var rec = recipes[id];
-      demand[id] = (demand[id] || 0) + r;
-      rec.inputs.forEach(function (inp) {
-        var f = r * inp[1] / rec.outKg, k = inp[0] + ">" + id;
-        links[k] = (links[k] || 0) + f;
-        need(inp[0], f);
-      });
-    })(target, rate);
-    return { demand: demand, links: links };
+  // Belt hardware and the end of the line. Machines come from the recipes in data.js.
+  const PARTS = {
+    split2: { name: "2-way splitter", ins: 1, outs: 2 },
+    split3: { name: "3-way splitter", ins: 1, outs: 3 },
+    merge2: { name: "2-way merger", ins: 2, outs: 1 },
+    merge3: { name: "3-way merger", ins: 3, outs: 1 },
+    sink: { name: "Collector station", ins: 1, outs: 0 }
+  };
+  const ports = (kind, R) => PARTS[kind] || { ins: R[kind].inputs.length, outs: 1 };
+  const perMachine = rec => rec.seconds > 0 ? rec.outKg * 60 / rec.seconds : null;
+  const count = (flow, per) => per ? Math.ceil(flow / per - 1e-9) : null;
+
+  // Pull model: each Collector asks for `want` kg/min and the request travels upstream.
+  // A machine asks for its recipe inputs, a splitter for the sum of its exits, a merger
+  // shares the request between the belts that can bring that material.
+  // ponytail: no backpressure or throughput simulation; it reports what a layout needs,
+  // not what a starved one would actually deliver. Add a flow solver if that's wanted.
+  function plan(nodes, edges, R) {
+    const byId = {}, inE = {}, outE = {}, deg = {}, order = [], supplies = {}, rate = {}, missing = {};
+    nodes.forEach(n => { byId[n.id] = n; inE[n.id] = []; outE[n.id] = []; });
+    const flow = edges.map((e, i) => { outE[e.a].push(i); inE[e.b].push(i); return {}; });
+    nodes.forEach(n => { deg[n.id] = inE[n.id].length; });
+    const queue = nodes.filter(n => !deg[n.id]).map(n => n.id);
+    while (queue.length) {
+      const id = queue.shift();
+      order.push(id);
+      outE[id].forEach(i => { if (!--deg[edges[i].b]) queue.push(edges[i].b); });
+    }
+    const looped = nodes.filter(n => !order.includes(n.id)).map(n => n.id);
+    const carried = id => { const s = {}; inE[id].forEach(i => Object.assign(s, supplies[edges[i].a])); return s; };
+    order.forEach(id => { const k = byId[id].kind; supplies[id] = R[k] ? { [k]: 1 } : carried(id); });
+    const ask = (id, m, kg) => {
+      const src = inE[id].filter(i => supplies[edges[i].a][m]);
+      src.forEach(i => { flow[i][m] = (flow[i][m] || 0) + kg / src.length; });
+      return src.length;
+    };
+    order.slice().reverse().forEach(id => {
+      const n = byId[id], k = n.kind, out = {};
+      outE[id].forEach(i => Object.keys(flow[i]).forEach(m => { out[m] = (out[m] || 0) + flow[i][m]; }));
+      if (k === "sink") {
+        const mats = Object.keys(carried(id));
+        mats.forEach(m => ask(id, m, n.want / mats.length));
+      } else if (R[k]) {
+        rate[id] = out[k] || 0;
+        R[k].inputs.forEach(inp => {
+          if (!ask(id, inp[0], rate[id] * inp[1] / R[k].outKg)) (missing[id] = missing[id] || []).push(inp[0]);
+        });
+      } else Object.keys(out).forEach(m => ask(id, m, out[m]));
+    });
+    return { rate, flow, missing, looped };
   }
-  function perMachine(rec) { return rec.seconds > 0 ? rec.outKg * 60 / rec.seconds : null; }
-  function count(flow, per) { return per ? Math.ceil(flow / per - 1e-9) : null; }
+
+  // Starting layout for one product: its whole chain, with a splitter wherever one
+  // machine's exit feeds two others. Rows alternate so long belts cross empty cells.
+  const POS = { dust: [0, 1], sand: [1, 0], stone: [2, 1], gravel: [3, 1], refined: [4, 1], glass: [3, 0], panels: [4, 0] };
+  const NODEW = 184, COLW = 400, ROWH = 170, PAD = 36;
+  function build(target, want, R) {
+    const used = [], users = {};
+    (function walk(id) {
+      if (used.includes(id)) return;
+      used.push(id);
+      R[id].inputs.forEach((inp, p) => { (users[inp[0]] = users[inp[0]] || []).push([id, p]); walk(inp[0]); });
+    })(target);
+    users[target] = (users[target] || []).concat([["sink", 0]]);
+    const at = (id, dx) => ({ x: PAD + POS[id][0] * COLW + dx, y: PAD + POS[id][1] * ROWH });
+    const row = id => POS[id === "sink" ? target : id][1];
+    const nodes = used.map(id => Object.assign({ id, kind: id }, at(id, 0))), edges = [];
+    nodes.push(Object.assign({ id: "sink", kind: "sink", want }, at(target, COLW)));
+    used.forEach(id => {
+      const u = users[id].sort((p, q) => row(p[0]) - row(q[0]));
+      if (u.length === 1) return edges.push({ a: id, ap: 0, b: u[0][0], bp: u[0][1] });
+      // ponytail: today's recipes give at most 3 users per product, so split2/split3 is enough
+      const s = "s-" + id;
+      nodes.push(Object.assign({ id: s, kind: "split" + u.length }, at(id, NODEW + 44)));
+      edges.push({ a: id, ap: 0, b: s, bp: 0 });
+      u.forEach((to, i) => edges.push({ a: s, ap: i, b: to[0], bp: to[1] }));
+    });
+    // any port takes any material, so order each part's inputs top to bottom to keep belts from crossing
+    const y = id => nodes.find(n => n.id === id).y;
+    nodes.forEach(n => edges.filter(e => e.b === n.id).sort((p, q) => y(p.a) - y(q.a)).forEach((e, i) => { e.bp = i; }));
+    return { nodes, edges };
+  }
 
   if (typeof document === "undefined") {
-    var assert = require("assert");
+    const assert = require("assert");
     global.window = {};
     require("./data.js");
-    var R = {};
-    window.MS_DATA.planner.recipes.forEach(function (r) { R[r.id] = r; });
-    var s = solve(R, "stone", 100);
-    assert.deepStrictEqual([s.demand.dust, s.demand.sand, s.links["dust>stone"]], [100, 50, 50]);
-    var p = solve(R, "panels", 100); // sand is shared by the press and the furnace
-    assert.deepStrictEqual([p.demand.glass, p.demand.stone, p.demand.sand, p.demand.dust], [100, 50, 75, 100]);
-    assert.strictEqual(count(100, perMachine(R.dust)), 1);
-    assert.strictEqual(count(480, perMachine(R.dust)), 3);
+    const R = {};
+    window.MS_DATA.planner.recipes.forEach(r => { R[r.id] = r; });
+    const run = (target, want) => { const g = build(target, want, R); return Object.assign(g, plan(g.nodes, g.edges, R)); };
+    const s = run("stone", 100);
+    assert.deepStrictEqual([s.rate.dust, s.rate.sand, s.rate.stone, s.nodes.length], [100, 50, 100, 5]);
+    const p = run("panels", 100); // sand is shared by the press and the furnace
+    assert.deepStrictEqual([p.rate.glass, p.rate.stone, p.rate.sand, p.rate.dust], [100, 50, 75, 100]);
+    assert.deepStrictEqual(p.looped, []);
+    // hand-built: one packager, split to two chambers, merged into one collector
+    const nodes = [{ id: "d", kind: "dust" }, { id: "sp", kind: "split2" }, { id: "a", kind: "sand" }, { id: "b", kind: "sand" },
+      { id: "m", kind: "merge2" }, { id: "k", kind: "sink", want: 100 }, { id: "x", kind: "stone" }];
+    const edges = [{ a: "d", ap: 0, b: "sp", bp: 0 }, { a: "sp", ap: 0, b: "a", bp: 0 }, { a: "sp", ap: 1, b: "b", bp: 0 },
+      { a: "a", ap: 0, b: "m", bp: 0 }, { a: "b", ap: 0, b: "m", bp: 1 }, { a: "m", ap: 0, b: "k", bp: 0 }];
+    const h = plan(nodes, edges, R);
+    assert.deepStrictEqual([h.rate.a, h.rate.b, h.rate.d, h.rate.x, h.flow[5].sand], [50, 50, 100, 0, 100]);
+    assert.deepStrictEqual(h.missing.x, ["dust", "sand"]);
+    assert.deepStrictEqual(plan(nodes, edges.concat([{ a: "m", ap: 0, b: "sp", bp: 0 }]), R).looped.sort(), ["a", "b", "k", "m", "sp"]);
     assert.strictEqual(count(60, perMachine({ outKg: 2, seconds: 4 })), 2); // exactly 2, not 3
-    assert.strictEqual(perMachine(R.sand), null);
+    assert.strictEqual(count(480, perMachine(R.dust)), 3);
     console.log("planner self-check passed");
     return;
   }
 
-  var D = window.MS_DATA, KEY = "msfn-planner-v1";
-  var $ = function (id) { return document.getElementById(id); };
-  // column, row of each stage on the canvas; rows alternate so long links pass through empty cells
-  var POS = { dust: [0, 1], sand: [1, 0], stone: [2, 1], gravel: [3, 1], refined: [4, 1], glass: [3, 0], panels: [4, 0] };
-  var TAG = { data: "Game data", assumed: "Assumed", yours: "Your value" };
-  var DEF = {};
-  D.planner.recipes.forEach(function (r) { DEF[r.id] = r; });
-  var state = load();
-
-  function pos(v, fallback) { v = parseFloat(v); return v > 0 ? v : fallback; }
-  function fmt(n) { return (Math.round(n * 10) / 10).toLocaleString("en-US"); }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  const D = window.MS_DATA, KEY = "msfn-planner-v1", DEF = {};
+  D.planner.recipes.forEach(r => { DEF[r.id] = r; });
+  const $ = id => document.getElementById(id);
+  const TAG = { data: "Game data", assumed: "Assumed", yours: "Your value" };
+  const grid = $("plGrid"), canvas = $("plCanvas");
+  const pos = (v, fallback) => { v = parseFloat(v); return v > 0 ? v : fallback; };
+  const fmt = n => (Math.round(n * 10) / 10).toLocaleString("en-US");
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const find = id => state.nodes.find(n => n.id === id);
+  const label = n => PARTS[n.kind] ? PARTS[n.kind].name : DEF[n.kind].machine + " (" + DEF[n.kind].out.toLowerCase() + ")";
+  let sel = {}, last = null, state = load();
 
   function load() {
-    var s = {};
+    let s = {};
     try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-    return {
+    const st = {
       target: DEF[s.target] && s.target !== "dust" ? s.target : "stone",
       rate: pos(s.rate, 100),
       belt: pos(s.belt, D.planner.beltKgPerMin),
       diff: D.difficulty[s.diff] ? s.diff : 0,
-      ov: s.ov && typeof s.ov === "object" ? s.ov : {}
+      ov: s.ov && typeof s.ov === "object" ? s.ov : {},
+      seq: s.seq > 0 ? s.seq : 1,
+      custom: !!s.custom
     };
+    // saved layouts are untrusted input: keep only parts and belts that still make sense
+    const kinds = {};
+    st.nodes = Array.isArray(s.nodes) ? s.nodes.filter(n => n && /^[\w-]+$/.test(n.id) && !kinds[n.id] && (DEF[n.kind] || PARTS[n.kind]) &&
+      isFinite(n.x) && isFinite(n.y) && (kinds[n.id] = n.kind)) : [];
+    st.nodes.forEach(n => { if (n.kind === "sink") n.want = Math.max(0, parseFloat(n.want) || 0); });
+    const taken = {};
+    st.edges = (Array.isArray(s.edges) ? s.edges : []).filter(e => {
+      if (!e || !kinds[e.a] || !kinds[e.b] || e.a === e.b) return false;
+      const ok = Number.isInteger(e.ap) && Number.isInteger(e.bp) && e.ap >= 0 && e.bp >= 0 &&
+        e.ap < ports(kinds[e.a], DEF).outs && e.bp < ports(kinds[e.b], DEF).ins && !taken["o" + e.a + e.ap] && !taken["i" + e.b + e.bp];
+      return ok && (taken["o" + e.a + e.ap] = taken["i" + e.b + e.bp] = true);
+    });
+    if (!st.nodes.length) Object.assign(st, build(st.target, st.rate, DEF), { custom: false });
+    return st;
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
   // defaults with the player's own numbers laid over them
   function effective() {
-    var out = {};
-    D.planner.recipes.forEach(function (d) {
-      var o = state.ov[d.id] || {}, edited = pos(o.outKg, d.outKg) !== d.outKg;
-      var inputs = d.inputs.map(function (i) {
-        var v = pos(o["in:" + i[0]], i[1]);
-        if (v !== i[1]) edited = true;
-        return [i[0], v];
-      });
+    const out = {};
+    D.planner.recipes.forEach(d => {
+      const o = state.ov[d.id] || {};
+      let edited = pos(o.outKg, d.outKg) !== d.outKg;
+      const inputs = d.inputs.map(i => { const v = pos(o["in:" + i[0]], i[1]); if (v !== i[1]) edited = true; return [i[0], v]; });
       out[d.id] = { machine: d.machine, out: d.out, outKg: pos(o.outKg, d.outKg), seconds: pos(o.seconds, d.seconds),
-        price: pos(o.price, null), kw: pos(o.kw, null), inputs: inputs, src: edited ? "yours" : d.src };
+        price: pos(o.price, null), kw: pos(o.kw, null), inputs, src: edited ? "yours" : d.src };
     });
     return out;
   }
 
-  function chip(id, flow) {
-    return '<span class="pl-chip" style="--c:var(--m-' + id + ')">' + esc(DEF[id].out) + " <b>" + fmt(flow) + "</b></span>";
+  // ---- drawing ----
+  function mount() {
+    grid.innerHTML = '<svg id="plEdges" aria-hidden="true"></svg>' + state.nodes.map(n => {
+      const P = ports(n.kind, DEF), part = PARTS[n.kind];
+      const dots = (dir, c) => Array.from({ length: c }, (_, p) =>
+        `<span class="pl-port p-${dir}" data-n="${n.id}" data-p="${p}" style="top:${(p + 1) * 100 / (c + 1)}%"></span>`).join("");
+      return `<div class="pl-node pl-${part ? n.kind.replace(/\d/, "") : "mach"}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">` +
+        `<div class="pl-head"><b>${esc(part ? part.name : DEF[n.kind].machine)}</b><span class="pl-x"></span></div>` +
+        (n.kind === "sink" ? `<label class="pl-want">wants <input class="pl-in" type="number" min="0" step="10" value="${n.want}" data-want="${n.id}"> kg/min</label>` : "") +
+        `<div class="pl-body"></div>${dots("in", P.ins)}${dots("out", P.outs)}</div>`;
+    }).join("");
+    size(); paint();
   }
+  function size() {
+    grid.style.width = Math.max(canvas.clientWidth, ...state.nodes.map(n => n.x + NODEW + 220)) + "px";
+    grid.style.height = Math.max(canvas.clientHeight, ...state.nodes.map(n => n.y + 240)) + "px";
+  }
+  const chip = (m, kg, io) => `<div class="pl-chip" style="--c:var(--m-${m})">${io ? `<i>${io}</i>` : ""}${esc(DEF[m].out)}<b>${fmt(kg)}</b></div>`;
 
-  function render() {
-    var R = effective(), res = solve(R, state.target, state.rate), t = state.target;
-    var ids = Object.keys(res.demand), n = {};
-    ids.forEach(function (id) { n[id] = count(res.demand[id], perMachine(R[id])); });
+  function paint() {
+    const R = effective(), res = last = plan(state.nodes, state.edges, R), n = {};
+    const totals = state.edges.map((e, i) => Object.values(res.flow[i]).reduce((a, b) => a + b, 0));
+    state.nodes.forEach(node => {
+      const el = grid.querySelector(`.pl-node[data-id="${node.id}"]`), k = node.kind, body = el.querySelector(".pl-body");
+      el.classList.toggle("sel", sel.node === node.id);
+      if (R[k]) {
+        const r = res.rate[node.id] || 0;
+        n[node.id] = r ? count(r, perMachine(R[k])) : 0; // nothing asked of it: zero machines, even with no cycle time
+        el.querySelector(".pl-x").textContent = "×" + (n[node.id] == null ? "?" : n[node.id]);
+        body.innerHTML = R[k].inputs.map(i => chip(i[0], r * i[1] / R[k].outKg, "in")).join("") + chip(k, r, "out");
+      } else {
+        const got = {};
+        state.edges.forEach((e, i) => { if (e.b === node.id) Object.keys(res.flow[i]).forEach(m => { got[m] = (got[m] || 0) + res.flow[i][m]; }); });
+        body.innerHTML = Object.keys(got).map(m => chip(m, got[m])).join("") || '<div class="pl-idle">no flow</div>';
+      }
+    });
+    drawEdges();
 
-    $("plGrid").innerHTML = '<svg id="plEdges" aria-hidden="true"></svg>' + ids.map(function (id) {
-      var ins = R[id].inputs.map(function (i) { return chip(i[0], res.links[i[0] + ">" + id]); }).join("");
-      return '<div class="pl-node" data-id="' + id + '" style="grid-column:' + (POS[id][0] + 1) + ";grid-row:" + (POS[id][1] + 1) + '">' +
-        '<div class="pl-head"><b>' + esc(R[id].machine) + '</b><span class="pl-x">×' + (n[id] == null ? "?" : n[id]) + "</span></div>" +
-        (ins ? '<div class="pl-io"><i>in</i>' + ins + "</div>" : "") +
-        '<div class="pl-io"><i>out</i>' + chip(id, res.demand[id]) + "</div></div>";
-    }).join("") +
-      '<div class="pl-node pl-end" data-id="ship" style="grid-column:' + (POS[t][0] + 2) + ";grid-row:" + (POS[t][1] + 1) + '">' +
-      '<div class="pl-head"><b>Collector station</b></div><div class="pl-io"><i>in</i>' + chip(t, state.rate) + "</div></div>";
-
-    var links = Object.keys(res.links).map(function (k) { var p = k.split(">"); return { a: p[0], b: p[1], f: res.links[k] }; });
-    links.push({ a: t, b: "ship", f: state.rate });
-    drawEdges(links);
-
-    // totals
-    var made = ids.filter(function (id) { return id !== "dust"; });
-    function sum(field, mult) {
-      var total = 0, known = 0;
-      made.forEach(function (id) { if (n[id] != null && R[id][field] != null) { total += n[id] * R[id][field] * mult; known++; } });
-      return !known ? "—" : fmt(total) + (known < made.length ? " + ?" : "");
-    }
-    var counted = made.filter(function (id) { return n[id] != null; });
-    var machines = !counted.length ? "?" : counted.reduce(function (a, id) { return a + n[id]; }, 0) + (counted.length < made.length ? " + ?" : "");
-    var busiest = links.reduce(function (a, l) { return l.f > a.f ? l : a; });
-    var diff = D.difficulty[state.diff];
-    function cell(k, v) { return '<div><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + "</div></div>"; }
+    const mach = state.nodes.filter(x => R[x.kind] && x.kind !== "dust"), packs = state.nodes.filter(x => x.kind === "dust");
+    const tally = list => {
+      const known = list.filter(x => n[x.id] != null);
+      return !known.length ? (list.length ? "?" : "0") : known.reduce((a, x) => a + n[x.id], 0) + (known.length < list.length ? " + ?" : "");
+    };
+    const sum = (field, mult) => {
+      const known = mach.filter(x => n[x.id] != null && R[x.kind][field] != null);
+      return !known.length ? "—" : fmt(known.reduce((a, x) => a + n[x.id] * R[x.kind][field] * mult, 0)) + (known.length < mach.length ? " + ?" : "");
+    };
+    const belts = kg => Math.ceil(kg / state.belt - 1e-9), busiest = Math.max(0, ...totals), diff = D.difficulty[state.diff];
+    const cell = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
     $("plTotals").innerHTML =
-      cell("Dust needed", fmt(res.demand.dust) + " kg/min") +
-      cell("Packagers", n.dust == null ? "?" : String(n.dust)) +
-      cell("Machines", machines) +
-      cell("Busiest link", fmt(busiest.f) + " kg/min, " + Math.ceil(busiest.f / state.belt - 1e-9) + " belt(s)") +
+      cell("Dust needed", fmt(packs.reduce((a, x) => a + (res.rate[x.id] || 0), 0)) + " kg/min") +
+      cell("Packagers", tally(packs)) + cell("Machines", tally(mach)) +
+      cell("Busiest belt", fmt(busiest) + " kg/min") +
       cell("Power", sum("kw", 1) + " kW") +
       cell("Cost, " + diff.name + " ×" + diff.multiplier, "$" + sum("price", diff.multiplier));
 
-    // checks
-    var checks = [];
-    made.forEach(function (id) {
-      if (n[id] == null) checks.push(R[id].machine + " (" + R[id].out.toLowerCase() + "): enter its cycle time below to get a machine count.");
+    const checks = [], seen = {};
+    if (!state.nodes.some(x => x.kind === "sink")) checks.push("Add a Collector station and set how much it should receive.");
+    if (res.looped.length) checks.push("A belt loops back on itself. Loops can't be planned, so those parts are left out.");
+    state.nodes.forEach(x => {
+      if (res.looped.includes(x.id)) return;
+      if (x.kind === "sink") {
+        if (!state.edges.some(e => e.b === x.id)) checks.push("Collector station: nothing is connected to it.");
+      } else if (R[x.kind]) {
+        if (!res.rate[x.id]) return checks.push(label(x) + " isn't feeding a Collector station, so nothing is asked of it.");
+        (res.missing[x.id] || []).forEach(m => checks.push(label(x) + " has no belt bringing " + DEF[m].out.toLowerCase() + "."));
+        if (n[x.id] == null && !seen[x.kind]) checks.push(label(x) + ": enter its cycle time below to get a machine count.");
+        seen[x.kind] = 1;
+      }
     });
-    links.forEach(function (l) {
-      var b = Math.ceil(l.f / state.belt - 1e-9);
-      if (b > 1) checks.push(DEF[l.a].out + " to " + (l.b === "ship" ? "the Collector station" : R[l.b].machine) + " is " + fmt(l.f) + " kg/min: split it over " + b + " belts.");
+    state.edges.forEach((e, i) => {
+      if (belts(totals[i]) > 1) checks.push(label(find(e.a)) + " to " + label(find(e.b)) + " carries " + fmt(totals[i]) +
+        " kg/min: that needs " + belts(totals[i]) + " belts. Split it.");
     });
-    var guessed = made.filter(function (id) { return R[id].src === "assumed"; }).length;
-    if (guessed) checks.push(guessed + " stage(s) use an assumed 1:1 yield. Check them against the machine's panel in game.");
-    $("plChecks").innerHTML = checks.length ? checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") : "<li>No warnings. The plan balances.</li>";
+    const guessed = Object.keys(seen).filter(k => R[k].src === "assumed").length;
+    if (guessed) checks.push(guessed + " machine type(s) use an assumed 1:1 yield. Check them against the machine's panel in game.");
+    $("plChecks").innerHTML = checks.length ? checks.map(c => "<li>" + esc(c) + "</li>").join("") : "<li>No warnings. The plan balances.</li>";
+    $("plDelete").disabled = sel.node == null && sel.edge == null;
 
-    // per-machine rate and source tag in the assumptions table
-    D.planner.recipes.forEach(function (d) {
-      var row = document.querySelector('#plTable tr[data-row="' + d.id + '"]'), per = perMachine(R[d.id]);
+    D.planner.recipes.forEach(d => {
+      const row = document.querySelector(`#plTable tr[data-row="${d.id}"]`), per = perMachine(R[d.id]);
       row.querySelector("[data-per]").textContent = per ? fmt(per) + " kg/min" : "—";
-      row.querySelector("[data-src]").innerHTML = '<i class="tag ' + R[d.id].src + '">' + TAG[R[d.id].src] + "</i>";
+      row.querySelector("[data-src]").innerHTML = `<i class="tag ${R[d.id].src}">${TAG[R[d.id].src]}</i>`;
     });
   }
 
-  function drawEdges(links) {
-    var box = $("plGrid"), el = {}, outs = {}, ins = {};
-    Array.prototype.forEach.call(box.querySelectorAll(".pl-node"), function (node) { el[node.dataset.id] = node; });
-    links.forEach(function (l) { (outs[l.a] = outs[l.a] || []).push(l); (ins[l.b] = ins[l.b] || []).push(l); });
-    // order the ports top to bottom by where the other end sits, so links don't cross at the node
-    function top(id) { return el[id].offsetTop; }
-    Object.keys(outs).forEach(function (k) { outs[k].sort(function (p, q) { return top(p.b) - top(q.b); }); });
-    Object.keys(ins).forEach(function (k) { ins[k].sort(function (p, q) { return top(p.a) - top(q.a); }); });
-    $("plEdges").innerHTML = links.map(function (l) {
-      var A = el[l.a], B = el[l.b];
-      var x1 = A.offsetLeft + A.offsetWidth, y1 = A.offsetTop + A.offsetHeight * (outs[l.a].indexOf(l) + 1) / (outs[l.a].length + 1);
-      var x2 = B.offsetLeft, y2 = B.offsetTop + B.offsetHeight * (ins[l.b].indexOf(l) + 1) / (ins[l.b].length + 1), mx = (x1 + x2) / 2;
-      return '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + x2 + " " + y2 + '" stroke="var(--m-' + l.a + ')"/>' +
-        '<text x="' + mx + '" y="' + ((y1 + y2) / 2 - 7) + '">' + fmt(l.f) + "</text>";
-    }).join("");
+  function portXY(id, dir, p) {
+    const r = grid.querySelector(`.pl-port.p-${dir}[data-n="${id}"][data-p="${p}"]`).getBoundingClientRect(), g = grid.getBoundingClientRect();
+    return [r.left + r.width / 2 - g.left, r.top + r.height / 2 - g.top];
+  }
+  function curve(a, b) {
+    const k = Math.max(Math.abs(b[0] - a[0]) / 2, 36);
+    return `M${a[0]} ${a[1]} C${a[0] + k} ${a[1]} ${b[0] - k} ${b[1]} ${b[0]} ${b[1]}`;
+  }
+  function drawEdges() {
+    $("plEdges").innerHTML = state.edges.map((e, i) => {
+      const a = portXY(e.a, "out", e.ap), b = portXY(e.b, "in", e.bp), mats = Object.keys(last.flow[i]);
+      const total = mats.reduce((s, m) => s + last.flow[i][m], 0), d = curve(a, b);
+      return `<path class="pl-hit" data-e="${i}" d="${d}"/>` +
+        `<path class="pl-line${sel.edge === i ? " sel" : ""}${total > state.belt + 1e-9 ? " over" : ""}" d="${d}" stroke="${mats.length === 1 ? "var(--m-" + mats[0] + ")" : "var(--muted)"}"/>` +
+        (total && b[0] - a[0] > 70 ? `<text x="${(a[0] + b[0]) / 2}" y="${(a[1] + b[1]) / 2 - 7}">${fmt(total)}</text>` : "");
+    }).join("") + '<path id="plTemp" class="pl-line"/>';
   }
 
-  function field(id, f, def, label) {
-    var v = (state.ov[id] || {})[f];
-    return '<input class="pl-in" type="number" min="0" step="any" data-r="' + id + '" data-f="' + f + '" value="' +
-      (v != null ? v : def != null ? def : "") + '" placeholder="?" aria-label="' + esc(label) + '">';
+  // ---- editing ----
+  function changed(remount) { state.custom = true; save(); remount ? mount() : paint(); }
+  function add(kind, x, y) {
+    if (!DEF[kind] && !PARTS[kind]) return;
+    const n = { id: "n" + state.seq++, kind, x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
+    if (kind === "sink") n.want = 100;
+    state.nodes.push(n);
+    sel = { node: n.id };
+    changed(true);
+  }
+  function removeSelected() {
+    if (sel.node != null) {
+      state.nodes = state.nodes.filter(n => n.id !== sel.node);
+      state.edges = state.edges.filter(e => e.a !== sel.node && e.b !== sel.node);
+    } else if (sel.edge != null) state.edges.splice(sel.edge, 1);
+    else return;
+    sel = {};
+    changed(true);
+  }
+  function rebuild() {
+    Object.assign(state, build(state.target, state.rate, DEF), { custom: false });
+    sel = {};
+    save(); mount();
+  }
+  function drag(move, done) {
+    const up = ev => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); done(ev); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  }
+
+  grid.addEventListener("pointerdown", e => {
+    const port = e.target.closest(".pl-port"), node = e.target.closest(".pl-node"), hit = e.target.closest(".pl-hit");
+    if (port) { // lay a belt: drag from one port to a port on the other side of another part
+      e.preventDefault();
+      const from = { n: port.dataset.n, p: +port.dataset.p, out: port.classList.contains("p-out") };
+      const a = portXY(from.n, from.out ? "out" : "in", from.p);
+      return drag(ev => {
+        const g = grid.getBoundingClientRect(), b = [ev.clientX - g.left, ev.clientY - g.top];
+        $("plTemp").setAttribute("d", from.out ? curve(a, b) : curve(b, a));
+      }, ev => {
+        const under = document.elementFromPoint(ev.clientX, ev.clientY), to = under && under.closest(".pl-port");
+        if (!to || to.classList.contains("p-out") === from.out || to.dataset.n === from.n) return paint();
+        const t = { n: to.dataset.n, p: +to.dataset.p }, o = from.out ? from : t, i = from.out ? t : from;
+        // a port holds one belt: a new belt replaces whatever was on either end
+        state.edges = state.edges.filter(x => !(x.a === o.n && x.ap === o.p) && !(x.b === i.n && x.bp === i.p));
+        state.edges.push({ a: o.n, ap: o.p, b: i.n, bp: i.p });
+        sel = {};
+        changed(false);
+      });
+    }
+    sel = hit ? { edge: +hit.dataset.e } : node ? { node: node.dataset.id } : {};
+    paint();
+    if (!node || e.target.closest("input")) return;
+    e.preventDefault();
+    const n = find(node.dataset.id), dx = e.clientX - n.x, dy = e.clientY - n.y;
+    drag(ev => {
+      n.x = Math.max(0, Math.round((ev.clientX - dx) / 4) * 4); n.y = Math.max(0, Math.round((ev.clientY - dy) / 4) * 4);
+      node.style.left = n.x + "px"; node.style.top = n.y + "px";
+      drawEdges();
+    }, () => { size(); save(); drawEdges(); });
+  });
+  grid.addEventListener("input", e => {
+    if (!e.target.dataset.want) return;
+    find(e.target.dataset.want).want = Math.max(0, parseFloat(e.target.value) || 0);
+    changed(false);
+  });
+  document.addEventListener("keydown", e => {
+    if ((e.key === "Delete" || e.key === "Backspace") && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && (sel.node != null || sel.edge != null)) {
+      e.preventDefault(); removeSelected();
+    }
+  });
+
+  // parts tray: click to add in the middle of the view, or drag onto the canvas
+  const dup = {};
+  D.planner.recipes.forEach(r => { dup[r.machine] = (dup[r.machine] || 0) + 1; });
+  $("plTray").innerHTML = D.planner.recipes.map(r =>
+    `<button type="button" draggable="true" data-kind="${r.id}" style="--c:var(--m-${r.id})">${esc(r.machine + (dup[r.machine] > 1 ? ": " + r.out.toLowerCase() : ""))}</button>`).join("") +
+    Object.keys(PARTS).map(k => `<button type="button" draggable="true" data-kind="${k}">${esc(PARTS[k].name)}</button>`).join("");
+  $("plTray").addEventListener("click", e => {
+    const k = e.target.dataset.kind, step = (state.seq % 6) * 18;
+    if (k) add(k, canvas.scrollLeft + canvas.clientWidth / 2 - NODEW / 2 + step, canvas.scrollTop + canvas.clientHeight / 2 - 50 + step);
+  });
+  $("plTray").addEventListener("dragstart", e => { if (e.target.dataset.kind) e.dataTransfer.setData("text/plain", e.target.dataset.kind); });
+  canvas.addEventListener("dragover", e => e.preventDefault());
+  canvas.addEventListener("drop", e => {
+    e.preventDefault();
+    const g = grid.getBoundingClientRect();
+    add(e.dataTransfer.getData("text/plain"), e.clientX - g.left - NODEW / 2, e.clientY - g.top - 24);
+  });
+
+  // ---- settings and assumptions ----
+  function field(id, f, def, text) {
+    const v = (state.ov[id] || {})[f];
+    return `<input class="pl-in" type="number" min="0" step="any" data-r="${id}" data-f="${f}" value="${v != null ? v : def != null ? def : ""}" placeholder="?" aria-label="${esc(text)}">`;
   }
   function controls() {
-    $("plTarget").innerHTML = D.planner.recipes.filter(function (r) { return r.id !== "dust"; }).map(function (r) {
-      return '<option value="' + r.id + '">' + esc(r.out) + "</option>";
-    }).join("");
-    $("plDiff").innerHTML = D.difficulty.map(function (d, i) { return '<option value="' + i + '">' + esc(d.name) + " ×" + d.multiplier + "</option>"; }).join("");
+    $("plTarget").innerHTML = D.planner.recipes.filter(r => r.id !== "dust").map(r => `<option value="${r.id}">${esc(r.out)}</option>`).join("");
+    $("plDiff").innerHTML = D.difficulty.map((d, i) => `<option value="${i}">${esc(d.name)} ×${d.multiplier}</option>`).join("");
     $("plTarget").value = state.target; $("plRate").value = state.rate; $("plBelt").value = state.belt; $("plDiff").value = state.diff;
     $("plTable").innerHTML = "<tr><th>Machine</th><th>Per cycle, kg</th><th>Cycle, s</th><th>Per machine</th><th>Price, $</th><th>kW</th><th>Source</th></tr>" +
-      D.planner.recipes.map(function (d) {
-        var ins = d.inputs.map(function (i) { return field(d.id, "in:" + i[0], i[1], d.machine + ": kg of " + i[0] + " per cycle") + " " + i[0]; }).join(" + ");
-        return '<tr data-row="' + d.id + '"><td><b>' + esc(d.machine) + '</b></td><td class="num">' + (ins ? ins + " → " : "") +
+      D.planner.recipes.map(d => {
+        const ins = d.inputs.map(i => field(d.id, "in:" + i[0], i[1], d.machine + ": kg of " + i[0] + " per cycle") + " " + i[0]).join(" + ");
+        return `<tr data-row="${d.id}"><td><b>${esc(d.machine)}</b></td><td class="num">${ins ? ins + " → " : ""}` +
           field(d.id, "outKg", d.outKg, d.machine + ": kg of " + d.id + " per cycle") + " " + d.id + "</td><td>" +
           field(d.id, "seconds", d.seconds, d.machine + " (" + d.id + "): seconds per cycle") + '</td><td class="num" data-per></td><td>' +
           field(d.id, "price", null, d.machine + ": Relaxed price") + "</td><td>" + field(d.id, "kw", null, d.machine + ": power in kW") + "</td><td data-src></td></tr>";
       }).join("");
   }
+  const retarget = () => { if (state.custom) save(); else rebuild(); };
 
-  controls(); render();
-  $("plTarget").addEventListener("change", function () { state.target = this.value; save(); render(); });
-  $("plDiff").addEventListener("change", function () { state.diff = +this.value; save(); render(); });
-  $("plRate").addEventListener("input", function () { state.rate = pos(this.value, 100); save(); render(); });
-  $("plBelt").addEventListener("input", function () { state.belt = pos(this.value, D.planner.beltKgPerMin); save(); render(); });
-  $("plTable").addEventListener("input", function (e) {
-    var d = e.target.dataset, v = pos(e.target.value, null);
+  controls(); mount();
+  $("plTarget").addEventListener("change", e => { state.target = e.target.value; retarget(); });
+  $("plRate").addEventListener("input", e => { state.rate = pos(e.target.value, 100); retarget(); });
+  $("plBuild").addEventListener("click", () => { if (!state.custom || confirm("Replace your layout with a fresh chain for this product?")) rebuild(); });
+  $("plDelete").addEventListener("click", removeSelected);
+  $("plDiff").addEventListener("change", e => { state.diff = +e.target.value; save(); paint(); });
+  $("plBelt").addEventListener("input", e => { state.belt = pos(e.target.value, D.planner.beltKgPerMin); save(); paint(); });
+  $("plTable").addEventListener("input", e => {
+    const d = e.target.dataset, v = pos(e.target.value, null);
     if (!d.r) return;
-    var o = state.ov[d.r] = state.ov[d.r] || {};
+    const o = state.ov[d.r] = state.ov[d.r] || {};
     if (v == null) delete o[d.f]; else o[d.f] = v;
-    save(); render();
+    save(); paint();
   });
-  $("plReset").addEventListener("click", function () {
+  $("plReset").addEventListener("click", () => {
+    if (!confirm("Clear your layout and every number you entered?")) return;
     try { localStorage.removeItem(KEY); } catch (e) {}
-    state = load(); controls(); render();
+    state = load(); sel = {}; controls(); mount();
   });
-  window.addEventListener("resize", render);
+  addEventListener("resize", () => { size(); drawEdges(); });
 })();
