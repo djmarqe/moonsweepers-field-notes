@@ -10,6 +10,7 @@ Data is for game version **1.1.2** (Steam build 27596448, released 2026-12-22), 
 | --- | --- |
 | `index.html` | The page. One file, no dependencies, works offline and on GitHub Pages. |
 | `data.js` | The whole dataset. Edit this to update the page. |
+| `planner.js` | The factory planner. `node planner.js` runs its self-check. |
 | `tools/extract_metadata.py` | Reads constants and text from your own copy of the game. |
 
 To view it, open `index.html` in a browser. To host it, enable GitHub Pages for the repository root.

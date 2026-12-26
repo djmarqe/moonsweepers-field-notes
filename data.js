@@ -191,6 +191,22 @@ window.MS_DATA = {
     ]}
   ],
 
+  // Factory planner defaults. One recipe per product: kg in and kg out per cycle,
+  // and seconds per cycle (null = not known for 1.1.2, the player fills it in).
+  // src "assumed" = the 1:1 yield is a placeholder, not a confirmed value.
+  planner: {
+    beltKgPerMin: 480, // Mk 8, 1 kg capsules
+    recipes: [
+      { id: "dust", machine: "Packager", out: "Moon dust", outKg: 1, seconds: 0.35, inputs: [], src: "data" },
+      { id: "sand", machine: "Pressure chamber", out: "Moon sand", outKg: 5, seconds: null, inputs: [["dust", 5]], src: "assumed" },
+      { id: "stone", machine: "Stone press", out: "Moon stone", outKg: 2, seconds: null, inputs: [["dust", 1], ["sand", 1]], src: "data" },
+      { id: "gravel", machine: "Crusher", out: "Stone gravel", outKg: 1, seconds: null, inputs: [["stone", 1]], src: "assumed" },
+      { id: "refined", machine: "Crusher", out: "Refined stone", outKg: 1, seconds: null, inputs: [["gravel", 1]], src: "assumed" },
+      { id: "glass", machine: "Furnace", out: "Lunar glass", outKg: 2, seconds: null, inputs: [["sand", 1], ["stone", 1]], src: "assumed" },
+      { id: "panels", machine: "Forming press", out: "Glass panels", outKg: 1, seconds: null, inputs: [["glass", 1]], src: "assumed" }
+    ]
+  },
+
   unknowns: [
     "Machine prices and power draw in kW. The game builds these tables in code, so they are not readable as constants.",
     "Cycle times for the pressure chamber, stone press, crusher, furnace and forming press.",

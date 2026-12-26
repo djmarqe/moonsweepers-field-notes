@@ -7,9 +7,12 @@
 <meta name="description" content="Unofficial field notes for Moon Sweepers 1.1.2: the production chain, verified numbers, belt marks, modes, prices by difficulty and what each patch changed.">
 <style>
 :root {
+  color-scheme: light dark;
   --paper: #f3efe6; --card: #fbf9f4; --ink: #1c1b19; --muted: #6a665e;
   --line: #d9d3c5; --accent: #d9601a; --accent-ink: #fff;
   --official: #1d6b4f; --data: #2b5ea8; --text: #7a4fa3; --computed: #8a6a12;
+  --m-dust: #9a7b4f; --m-sand: #b97f10; --m-stone: #5d6b82; --m-gravel: #8b6f5a;
+  --m-refined: #2f8f86; --m-glass: #2a7fc0; --m-panels: #7a5fc9;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   --sans: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
 }
@@ -18,6 +21,8 @@
     --paper: #131416; --card: #1b1d20; --ink: #ece8df; --muted: #9c978c;
     --line: #2e3136; --accent: #f0803c; --accent-ink: #1a1206;
     --official: #5fc79f; --data: #7fb0f5; --text: #c29be8; --computed: #e0bd55;
+    --m-dust: #c9a877; --m-sand: #e6b450; --m-stone: #9fb0cc; --m-gravel: #b89a84;
+    --m-refined: #5cc4b9; --m-glass: #6bb8f0; --m-panels: #a892f0;
   }
 }
 * { box-sizing: border-box; }
@@ -50,6 +55,36 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .tag { display: inline-block; font: 600 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 6px; border: 1px solid currentColor; border-radius: 3px; vertical-align: middle; }
 .tag.official { color: var(--official); } .tag.data { color: var(--data); }
 .tag.text { color: var(--text); } .tag.computed { color: var(--computed); }
+.tag.assumed { color: var(--muted); border-style: dashed; } .tag.yours { color: var(--accent); }
+
+/* planner */
+.pl-bar { display: grid; grid-template-columns: 2fr 1fr 1fr 1.3fr auto; gap: 12px; align-items: end; }
+.pl-bar label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.pl-bar input, .pl-bar select { width: 100%; font: 600 16px var(--mono); padding: 9px 10px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.pl-bar button { font: 600 14px var(--sans); padding: 10px 14px; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.pl-bar button:hover { border-color: var(--ink); }
+.pl-bar :focus-visible, .pl-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pl-canvas { margin-top: 16px; overflow-x: auto; border: 1px solid var(--line); background: var(--card) radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 18px 18px; }
+.pl-grid { position: relative; display: grid; grid-auto-columns: 184px; column-gap: 68px; row-gap: 30px; width: max-content; padding: 28px; align-items: center; }
+#plEdges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+#plEdges path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+#plEdges text { font: 600 12px var(--mono); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 5px; }
+.pl-node { position: relative; background: var(--paper); border: 1px solid var(--ink); padding: 10px 12px; }
+.pl-end { border-style: dashed; }
+.pl-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 14.5px; }
+.pl-x { font: 700 15px var(--mono); color: var(--accent); }
+.pl-io { display: grid; grid-template-columns: 26px 1fr; row-gap: 4px; align-items: center; margin-top: 4px; }
+.pl-io i { font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-style: normal; }
+.pl-io .pl-chip { grid-column: 2; }
+.pl-chip { font-size: 12.5px; border-left: 4px solid var(--c); padding-left: 7px; display: flex; justify-content: space-between; gap: 8px; }
+.pl-chip b { font-family: var(--mono); }
+.pl-unit { font: 12px var(--mono); color: var(--muted); margin: 8px 0 0; }
+#plChecks { margin: 14px 0 0; padding-left: 18px; font-size: 14.5px; }
+#plChecks li { margin: 4px 0; }
+.pl-in { width: 62px; font: 600 13.5px var(--mono); padding: 5px 6px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 3px; }
+#plTable td { white-space: nowrap; vertical-align: middle; }
+details.pl-assume { margin-top: 16px; }
+details.pl-assume .pbody { padding-top: 12px; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 22px; }
 .legend span { display: inline-flex; gap: 8px; align-items: center; }
 
@@ -115,6 +150,8 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 @media (max-width: 760px) {
   .stats, .ladder, .cards { grid-template-columns: repeat(2, 1fr); }
   .grid2, .calcs { grid-template-columns: 1fr; }
+  .pl-bar { grid-template-columns: 1fr 1fr; }
+  .out { grid-template-columns: repeat(2, 1fr); }
   .step { grid-template-columns: 1fr; }
   .mach { min-width: 0; }
   .hero { padding-top: 36px; }
@@ -125,7 +162,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 <header class="top"><div class="wrap">
   <div class="brand">MOON SWEEPERS <b>1.1.2</b> FIELD NOTES</div>
   <nav>
-    <a href="#chain">Chain</a><a href="#numbers">Numbers</a><a href="#calc">Calculators</a>
+    <a href="#planner">Planner</a><a href="#chain">Chain</a><a href="#numbers">Numbers</a><a href="#calc">Calculators</a>
     <a href="#belts">Belts</a><a href="#vehicles">Vehicles</a><a href="#modes">Modes</a>
     <a href="#patches">Patches</a><a href="#sources">Sources</a>
   </nav>
@@ -144,6 +181,29 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
       <span><i class="tag computed">Computed</i> arithmetic on the above</span>
     </div>
   </div>
+
+  <section id="planner">
+    <h2>Factory planner</h2>
+    <p class="sub">Pick a product and a rate. The planner works back through the chain to raw dust and shows what every stage has to handle. Machine counts appear once you enter a machine's cycle time from its panel in game.</p>
+    <div class="pl-bar">
+      <div><label for="plTarget">Product</label><select id="plTarget"></select></div>
+      <div><label for="plRate">Rate, kg/min</label><input id="plRate" type="number" min="0" step="10" inputmode="decimal"></div>
+      <div><label for="plBelt">Belt, kg/min</label><input id="plBelt" type="number" min="0" step="10" inputmode="decimal"></div>
+      <div><label for="plDiff">Difficulty</label><select id="plDiff"></select></div>
+      <button id="plReset" type="button">Reset</button>
+    </div>
+    <div class="pl-canvas"><div class="pl-grid" id="plGrid"></div></div>
+    <p class="pl-unit">All flows in kg/min. ×N is machines needed. Belt defaults to Mk 8, the only mark with a known capacity.</p>
+    <div class="out" id="plTotals"></div>
+    <ul id="plChecks"></ul>
+    <details class="pl-assume" open>
+      <summary><span class="ver" style="min-width:0">Assumptions</span><span>Your numbers stay in this browser</span></summary>
+      <div class="pbody">
+        <div class="scroll"><table id="plTable"></table></div>
+        <p class="fine">Cycle times, prices and power for 1.1.2 are not in the readable game data, so those fields start empty. Each machine's panel in game shows its kilograms per cycle and seconds per cycle. Enter Relaxed prices; the difficulty multiplier is applied for you. Yields marked Assumed are 1:1 placeholders.</p>
+      </div>
+    </details>
+  </section>
 
   <section id="chain">
     <h2>The production chain</h2>
@@ -228,6 +288,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 </div></footer>
 
 <script src="data.js"></script>
+<script src="planner.js"></script>
 <script>
 (function () {
   var D = window.MS_DATA, $ = function (id) { return document.getElementById(id); };
