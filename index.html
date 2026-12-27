@@ -55,7 +55,7 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .tag { display: inline-block; font: 600 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 6px; border: 1px solid currentColor; border-radius: 3px; vertical-align: middle; }
 .tag.official { color: var(--official); } .tag.data { color: var(--data); }
 .tag.text { color: var(--text); } .tag.computed { color: var(--computed); }
-.tag.assumed { color: var(--muted); border-style: dashed; } .tag.yours { color: var(--accent); }
+.tag.community { color: var(--m-refined); } .tag.assumed { color: var(--muted); border-style: dashed; } .tag.yours { color: var(--accent); }
 
 /* planner */
 .pl-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
@@ -191,13 +191,14 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
   <div class="hero">
     <div class="eyebrow" id="stamp"></div>
     <h1>What the Moon runs on<br>after Update 1.1.</h1>
-    <p class="lede">Factories, research, eight belt marks and three difficulties arrived in December. These notes collect what is known for sure in 1.1.2, and say where each number comes from.</p>
+    <p class="lede">Factories, research, eight belt marks and three difficulties arrived in December. These notes collect what is known about 1.1.2, and say where each number comes from.</p>
     <div class="stats" id="stats"></div>
     <div class="legend">
       <span><i class="tag official">Official</i> Steam patch notes</span>
       <span><i class="tag data">Game data</i> constant read from the 1.1.2 files</span>
       <span><i class="tag text">Game text</i> in-game description</span>
       <span><i class="tag computed">Computed</i> arithmetic on the above</span>
+      <span><i class="tag community">Community</i> player guides that agree, not confirmed from the files</span>
     </div>
   </div>
 
@@ -208,7 +209,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
       <div><label for="plTarget">Product</label><select id="plTarget"></select></div>
       <div><label for="plRate">Rate, kg/min</label><input id="plRate" type="number" min="0" step="10" inputmode="decimal"></div>
       <button id="plBuild" type="button">Build chain</button>
-      <button id="plPreset" type="button" title="One full belt of dust in, one full belt of glass panels out">Full-belt panel line</button>
+      <button id="plPreset" type="button" title="One full belt of glass panels out, with every main belt full">Full-belt panel line</button>
       <div><label for="plBelt">Belt, kg/min</label><input id="plBelt" type="number" min="0" step="10" inputmode="decimal"></div>
       <div><label for="plDiff">Difficulty</label><select id="plDiff"></select></div>
       <button id="plReset" type="button">Reset</button>
@@ -232,7 +233,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
       <summary><span class="ver" style="min-width:0">Assumptions</span><span>Your numbers stay in this browser</span></summary>
       <div class="pbody">
         <div class="scroll"><table id="plTable"></table></div>
-        <p class="fine">Cycle times, prices and power for 1.1.2 are not in the readable game data, so those fields start empty. Each machine's panel in game shows its kilograms per cycle and seconds per cycle. Enter Relaxed prices; the difficulty multiplier is applied for you. Yields marked Assumed are 1:1 placeholders.</p>
+        <p class="fine">Cycle times, prices and power are not in the readable game data. The starting values come from community guides written in December 2026 and are tagged Community. Each machine's panel in game shows its kilograms and seconds per cycle, so overwrite any that differ. Prices are Relaxed prices; the difficulty multiplier is applied for you.</p>
       </div>
     </details>
   </section>
@@ -304,6 +305,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
           <li><b>Steam patch notes</b> from DragDrop Games, 1.0.6 to 1.1.2.</li>
           <li><b>The game's own files</b>, version 1.1.2. Constants and description text are read with the script in <code>tools/</code>, so they can be re-read after every patch.</li>
           <li>The reader was checked against values the studio has published: catcher capacity, the 80% rule, the 100 m group and the 90,000 capsule cap all match.</li>
+          <li><b>Community guides</b>, December 2026, for machine cycle times, prices, power and sell prices: <a href="https://wikily.gg/moon-sweepers/machines">Wikily machines</a> and <a href="https://wikily.gg/moon-sweepers/materials">materials</a>, <a href="https://allthings.how/moon-sweepers-pressure-chamber-glass-panels/">AllThings.How</a> and <a href="https://www.treyexgaming.com/moon-sweepers-1-1-glass-panel-factory-power-guide/">Treyex Gaming</a>. They agree with each other and with the readable constants, but none names the patch it was checked on.</li>
         </ul>
       </div>
       <div>
@@ -324,7 +326,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 <script>
 (function () {
   var D = window.MS_DATA, $ = function (id) { return document.getElementById(id); };
-  var TAG = { official: "Official", data: "Game data", text: "Game text", computed: "Computed" };
+  var TAG = { official: "Official", data: "Game data", text: "Game text", computed: "Computed", community: "Community" };
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function tag(src) { return '<i class="tag ' + src + '">' + TAG[src] + "</i>"; }
   function fmt(n) { return (Math.round(n * 100) / 100).toLocaleString("en-US"); }

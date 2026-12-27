@@ -1,6 +1,6 @@
 # Moon Sweepers 1.1.2 Field Notes
 
-Unofficial fan notes for [Moon Sweepers](https://store.steampowered.com/app/5335510/) after Update 1.1: the production chain, the numbers that are known for sure, belt marks, vehicles, modes, prices by difficulty, and what each patch changed.
+Unofficial fan notes for [Moon Sweepers](https://store.steampowered.com/app/5335510/) after Update 1.1: the production chain, the numbers that are known, each tagged with its source, belt marks, vehicles, modes, prices by difficulty, and what each patch changed.
 
 Data is for game version **1.1.2** (Steam build 27596448, released 2026-12-22), checked 2026-12-26.
 
@@ -17,16 +17,17 @@ To view it, open `index.html` in a browser. To host it, enable GitHub Pages for 
 
 ## Where the numbers come from
 
-Every value on the page carries one of four tags.
+Every value on the page carries one of five tags.
 
 - **Official**: DragDrop Games' Steam patch notes, 1.0.6 to 1.1.2.
 - **Game data**: a constant read from the 1.1.2 game files.
 - **Game text**: an in-game description or help line in the 1.1.2 game files.
 - **Computed**: arithmetic on the values above.
+- **Community**: figures from player-written guides that agree with each other. Used for machine cycle times, prices, power and sell prices, which the game files do not expose.
 
 The reader is checked against values the studio has published. Capsule catcher capacity, the 80% rule, the 100 m catcher group and the 90,000 capsule cap all match.
 
-Values that could not be confirmed are listed as unknown on the page. They are not estimated.
+Values with no source are listed as unknown on the page. They are not estimated.
 
 ## Updating after a patch
 

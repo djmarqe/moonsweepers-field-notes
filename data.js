@@ -4,6 +4,7 @@
 //   data     = a constant read from the 1.1.2 game files (tools/extract_metadata.py)
 //   text     = an in-game description or help line in the 1.1.2 game files
 //   computed = arithmetic on the values above
+//   community = figures from player-written guides that agree with each other; not confirmed from the game files
 window.MS_DATA = {
   meta: {
     gameVersion: "1.1.2",
@@ -23,17 +24,17 @@ window.MS_DATA = {
   // Production chain. Names are the in-game names.
   chain: [
     { machine: "Pressure chamber", inputs: ["Moon dust"], output: "Moon sand",
-      note: "Works in 5 kg batches of dust.", src: "data" },
+      note: "Up to 5 kg of dust into 5 kg of sand every 12 s: 25 kg/min.", src: "community" },
     { machine: "Stone press", inputs: ["Moon dust", "Moon sand"], output: "Moon stone",
-      note: "1 kg dust + 1 kg sand make one 2 kg block.", src: "data" },
+      note: "1 kg dust + 1 kg sand make one 2 kg block every 6 s: 20 kg/min.", src: "community" },
     { machine: "Crusher", inputs: ["Moon stone"], output: "Stone gravel",
-      note: "Default recipe.", src: "text" },
+      note: "Default recipe. 2 kg in, 2 kg out, every 6 s: 20 kg/min.", src: "community" },
     { machine: "Crusher", inputs: ["Stone gravel"], output: "Refined stone",
-      note: "Second recipe, switched at the machine.", src: "text" },
+      note: "Second recipe, switched at the machine. 2 kg in, 2 kg out, every 8 s: 15 kg/min.", src: "community" },
     { machine: "Furnace", inputs: ["Moon sand", "Moon stone"], output: "Lunar glass",
-      note: "", src: "text" },
+      note: "1 kg sand + 2 kg stone make 2 kg of glass every 10 s: 12 kg/min.", src: "community" },
     { machine: "Forming press", inputs: ["Lunar glass"], output: "Glass panels",
-      note: "", src: "text" }
+      note: "2 kg in, 2 kg out, every 15 s: 8 kg/min.", src: "community" }
   ],
 
   numbers: [
@@ -44,6 +45,14 @@ window.MS_DATA = {
       ["Packager buffer", "100 kg", "data"],
       ["Packager capsule interval", "0.35 s", "data"],
       ["Belt capsule", "1 kg", "data"]
+    ]},
+    { group: "Sell price per kg, against dust", rows: [
+      ["Moon sand", "3×", "community"],
+      ["Moon stone", "7×", "community"],
+      ["Stone gravel", "8×", "community"],
+      ["Lunar glass", "10×", "community"],
+      ["Refined stone", "12×", "community"],
+      ["Glass panels", "13×", "community"]
     ]},
     { group: "Belts and logistics", rows: [
       ["Mk 8 belt", "480 capsules a minute", "text"],
@@ -191,27 +200,29 @@ window.MS_DATA = {
     ]}
   ],
 
-  // Factory planner defaults. One recipe per product: kg in and kg out per cycle,
-  // and seconds per cycle (null = not known for 1.1.2, the player fills it in).
-  // src "assumed" = the 1:1 yield is a placeholder, not a confirmed value.
+  // Factory planner defaults. One recipe per product: kg in and kg out per cycle, seconds per cycle,
+  // Relaxed price and kW. Cycle times, prices and kW are not readable from the 1.1.2 files: they come
+  // from community guides dated December 2026 (see Sources on the page) that agree with each other and
+  // with the constants that are readable (5 kg chamber batch, 1 + 1 -> 2 kg stone block).
+  // The guides quote Standard prices; Relaxed is half of Standard (1.1.1 patch notes).
   planner: {
     beltKgPerMin: 480, // Mk 8, 1 kg capsules
     recipes: [
       { id: "dust", machine: "Packager", out: "Moon dust", outKg: 1, seconds: 0.35, inputs: [], src: "data" },
-      { id: "sand", machine: "Pressure chamber", out: "Moon sand", outKg: 5, seconds: null, inputs: [["dust", 5]], src: "assumed" },
-      { id: "stone", machine: "Stone press", out: "Moon stone", outKg: 2, seconds: null, inputs: [["dust", 1], ["sand", 1]], src: "data" },
-      { id: "gravel", machine: "Crusher", out: "Stone gravel", outKg: 1, seconds: null, inputs: [["stone", 1]], src: "assumed" },
-      { id: "refined", machine: "Crusher", out: "Refined stone", outKg: 1, seconds: null, inputs: [["gravel", 1]], src: "assumed" },
-      { id: "glass", machine: "Furnace", out: "Lunar glass", outKg: 2, seconds: null, inputs: [["sand", 1], ["stone", 1]], src: "assumed" },
-      { id: "panels", machine: "Forming press", out: "Glass panels", outKg: 1, seconds: null, inputs: [["glass", 1]], src: "assumed" }
+      { id: "sand", machine: "Pressure chamber", out: "Moon sand", outKg: 5, seconds: 12, price: 500, kw: 10, inputs: [["dust", 5]], src: "community" },
+      { id: "stone", machine: "Stone press", out: "Moon stone", outKg: 2, seconds: 6, price: 1000, kw: 18, inputs: [["dust", 1], ["sand", 1]], src: "community" },
+      { id: "gravel", machine: "Crusher", out: "Stone gravel", outKg: 2, seconds: 6, price: 2500, kw: 15, inputs: [["stone", 2]], src: "community" },
+      { id: "refined", machine: "Crusher", out: "Refined stone", outKg: 2, seconds: 8, price: 2500, kw: 15, inputs: [["gravel", 2]], src: "community" },
+      { id: "glass", machine: "Furnace", out: "Lunar glass", outKg: 2, seconds: 10, price: 4000, kw: 30, inputs: [["sand", 1], ["stone", 2]], src: "community" },
+      { id: "panels", machine: "Forming press", out: "Glass panels", outKg: 2, seconds: 15, price: 6000, kw: 25, inputs: [["glass", 2]], src: "community" }
     ]
   },
 
   unknowns: [
-    "Machine prices and power draw in kW. The game builds these tables in code, so they are not readable as constants.",
-    "Cycle times for the pressure chamber, stone press, crusher, furnace and forming press.",
-    "How much each product sells for, as a multiple of dust.",
-    "Capsules a minute for belt Marks 1 to 7.",
+    "Anything tagged Community is not confirmed from the game files: machine cycle times, prices, power draw and sell prices. The game sets these in code, so they are not readable as constants.",
+    "Packager price and power draw.",
+    "Capsules a minute for belt Marks 2 to 7. Guides give 30 a minute for Mk 1.",
+    "Whether a 2 kg block or product takes one belt slot or two. The planner counts belts in kg, which is the cautious reading.",
     "Solar output per panel, and the length of the lunar day and night in play time."
   ]
 };
