@@ -56,10 +56,12 @@
 
   // Starting layout for one product: its whole chain, with a splitter wherever one
   // machine's exit feeds two others. Rows alternate so long belts cross empty cells.
+  // With `belt` given, raw dust that one belt can't carry comes from a packager bank per user instead.
   const POS = { dust: [0, 1], sand: [1, 0], stone: [2, 1], gravel: [3, 1], refined: [4, 1], glass: [3, 0], panels: [4, 0] };
   const NODEW = 184, COLW = 400, ROWH = 170, PAD = 36;
-  function build(target, want, R) {
-    const used = [], users = {};
+  function build(target, want, R, belt) {
+    const used = [], users = {}, need = {};
+    (function ask(id, kg) { need[id] = (need[id] || 0) + kg; R[id].inputs.forEach(i => ask(i[0], kg * i[1] / R[id].outKg)); })(target, want);
     (function walk(id) {
       if (used.includes(id)) return;
       used.push(id);
@@ -73,6 +75,14 @@
     used.forEach(id => {
       const u = users[id].sort((p, q) => row(p[0]) - row(q[0]));
       if (u.length === 1) return edges.push({ a: id, ap: 0, b: u[0][0], bp: u[0][1] });
+      if (belt && !R[id].inputs.length && need[id] > belt + 1e-9) {
+        // ponytail: raw sources only. An over-full machine exit would need its whole upstream doubled; the belt warning covers it.
+        nodes.splice(nodes.findIndex(n => n.id === id), 1);
+        return u.forEach((to, i) => {
+          nodes.push({ id: id + "-" + i, kind: id, x: PAD + POS[id][0] * COLW, y: PAD + row(to[0]) * ROWH });
+          edges.push({ a: id + "-" + i, ap: 0, b: to[0], bp: to[1] });
+        });
+      }
       // ponytail: today's recipes give at most 3 users per product, so split2/split3 is enough
       const s = "s-" + id;
       nodes.push(Object.assign({ id: s, kind: "split" + u.length }, at(id, NODEW + 44)));
@@ -83,22 +93,6 @@
     const y = id => nodes.find(n => n.id === id).y;
     nodes.forEach(n => edges.filter(e => e.b === n.id).sort((p, q) => y(p.a) - y(q.a)).forEach((e, i) => { e.bp = i; }));
     return { nodes, edges };
-  }
-
-  // Preset: one full belt of glass panels out, with every trunk belt full and a single even split.
-  // The furnace eats 1 kg sand + 2 kg stone for 2 kg of glass, so a belt of panels needs 1.5 belts of dust:
-  // a full belt to the chambers and half a belt straight to the stone presses.
-  function panelLine(belt) {
-    const N = (id, kind, x, y) => ({ id, kind, x, y }), E = (a, ap, b, bp) => ({ a, ap, b, bp });
-    return {
-      nodes: [N("pk1", "dust", 36, 36), N("pk2", "dust", 36, 176), N("pk3", "dust", 36, 316), N("pm", "merge3", 290, 170),
-        N("ca", "sand", 500, 160), N("sp", "split2", 780, 170), N("pk4", "dust", 36, 470), N("pk5", "dust", 36, 610),
-        N("pd", "merge2", 290, 540), N("pr", "stone", 1010, 430), N("fu", "glass", 1300, 170), N("fo", "panels", 1590, 170),
-        Object.assign(N("out", "sink", 1870, 170), { want: belt })],
-      edges: [E("pk1", 0, "pm", 0), E("pk2", 0, "pm", 1), E("pk3", 0, "pm", 2), E("pm", 0, "ca", 0), E("ca", 0, "sp", 0),
-        E("sp", 0, "fu", 0), E("sp", 1, "pr", 0), E("pk4", 0, "pd", 0), E("pk5", 0, "pd", 1), E("pd", 0, "pr", 1),
-        E("pr", 0, "fu", 1), E("fu", 0, "fo", 0), E("fo", 0, "out", 0)]
-    };
   }
 
   if (typeof document === "undefined") {
@@ -124,11 +118,19 @@
     assert.deepStrictEqual(plan(nodes, edges.concat([{ a: "m", ap: 0, b: "sp", bp: 0 }]), R).looped.sort(), ["a", "b", "k", "m", "sp"]);
     assert.strictEqual(count(60, perMachine({ outKg: 2, seconds: 4 })), 2); // exactly 2, not 3
     assert.strictEqual(count(480, perMachine(R.dust)), 3);
-    const line = panelLine(480), L = plan(line.nodes, line.edges, R), kg = i => Object.values(L.flow[i])[0];
-    assert.deepStrictEqual([L.rate.pk1, L.rate.pk4, L.rate.ca, L.rate.pr, L.rate.fu, L.rate.fo], [160, 120, 480, 480, 480, 480]);
-    assert.deepStrictEqual([3, 4, 5, 6, 9, 10, 11, 12].map(kg), [480, 480, 240, 240, 240, 480, 480, 480]); // trunks full, sand split evenly
-    assert.deepStrictEqual(["sand", "stone", "glass", "panels"].map(k => count(480, perMachine(R[k]))), [20, 24, 40, 60]);
-    assert.deepStrictEqual([L.missing, L.looped], [{}, []]);
+    // a full belt of each product: no belt over its limit, and the machine banks it takes
+    const full = t => {
+      const g = build(t, 480, R, 480), L = plan(g.nodes, g.edges, R), n = {};
+      assert.deepStrictEqual([L.missing, L.looped], [{}, []]);
+      assert(Math.max(...L.flow.map(f => Object.values(f).reduce((a, b) => a + b, 0))) <= 480, t + " overloads a belt");
+      g.nodes.forEach(x => { if (R[x.kind]) n[x.kind] = (n[x.kind] || 0) + count(L.rate[x.id], perMachine(R[x.kind])); });
+      return n;
+    };
+    assert.deepStrictEqual(full("sand"), { sand: 20, dust: 3 });
+    assert.deepStrictEqual(full("stone"), { stone: 24, sand: 10, dust: 3 });
+    assert.deepStrictEqual(full("refined"), { refined: 32, gravel: 24, stone: 24, sand: 10, dust: 3 });
+    assert.deepStrictEqual(full("glass"), { glass: 40, sand: 20, stone: 24, dust: 5 }); // 720 dust: a bank for the chambers, one for the presses
+    assert.deepStrictEqual(full("panels"), { panels: 60, glass: 40, sand: 20, stone: 24, dust: 5 });
     console.log("planner self-check passed");
     return;
   }
@@ -170,7 +172,7 @@
         e.ap < ports(kinds[e.a], DEF).outs && e.bp < ports(kinds[e.b], DEF).ins && !taken["o" + e.a + e.ap] && !taken["i" + e.b + e.bp];
       return ok && (taken["o" + e.a + e.ap] = taken["i" + e.b + e.bp] = true);
     });
-    if (!st.nodes.length) Object.assign(st, build(st.target, st.rate, DEF), { custom: false });
+    if (!st.nodes.length) Object.assign(st, build(st.target, st.rate, DEF, st.belt), { custom: false });
     return st;
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
@@ -356,7 +358,7 @@
     changed(true);
   }
   function rebuild() {
-    Object.assign(state, build(state.target, state.rate, DEF), { custom: false });
+    Object.assign(state, build(state.target, state.rate, DEF, state.belt), { custom: false });
     sel = {};
     save(); mount();
   }
@@ -453,11 +455,10 @@
   $("plTarget").addEventListener("change", e => { if (!state.custom) checkpoint(); state.target = e.target.value; retarget(); });
   $("plRate").addEventListener("input", e => { if (!state.custom) checkpoint("rate"); state.rate = pos(e.target.value, 100); retarget(); });
   $("plBuild").addEventListener("click", () => { checkpoint(); rebuild(); }); // no confirm: Undo brings the old layout back
-  $("plPreset").addEventListener("click", () => {
+  $("plPreset").addEventListener("click", () => { // the selected product at one full belt out; changing Product keeps it at a full belt
     checkpoint();
-    Object.assign(state, panelLine(state.belt), { custom: true }); // custom, so changing Product won't replace it
-    sel = {};
-    save(); mount(); fit();
+    state.rate = state.belt; $("plRate").value = state.rate;
+    rebuild(); fit();
   });
   $("plDelete").addEventListener("click", removeSelected);
   $("plUndo").addEventListener("click", () => step(past, future));
